@@ -154,7 +154,7 @@ Hardware: OBDLink EX FORScan USB adapter (FTDI chip on all platforms).
 
 | Platform | Default port | Port pattern | Driver needed |
 |----------|-------------|--------------|---------------|
-| Linux | `/dev/ttyUSB0` | `/dev/ttyUSB*` | None (built-in FTDI) |
+| Linux | `/dev/ttyUSB0` | `/dev/ttyUSB*`, `/dev/ttyACM*`, `/dev/rfcomm*` (Bluetooth) | None (built-in FTDI) |
 | macOS | `/dev/cu.usbserial-*` | `/dev/cu.usbserial-*`, `/dev/tty.usbserial-*` | FTDI VCP driver OR native macOS 12+ |
 | Windows | `COM3` (varies) | `COM*` | FTDI CDM driver |
 

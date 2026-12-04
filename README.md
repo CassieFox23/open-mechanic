@@ -42,7 +42,7 @@
 - 20× faster throughput than generic ELM327 clones
 - Works as standard OBD-II adapter for **all 1996+ vehicles**
 
-Generic ELM327 USB adapters also work for standard OBD-II data.
+Generic ELM327 USB adapters also work for standard OBD-II data. Bluetooth ELM327 adapters work on Linux once bound to a `/dev/rfcomm*` port; see [docs/SETUP_LINUX.md](docs/SETUP_LINUX.md).
 
 ```bash
 # Confirm adapter is detected after plugging in:
