@@ -16,7 +16,7 @@
 |-------|--------|-------------|
 | Phase 1 — Foundation | ✅ COMPLETE | OBD connection, sensor polling, DTC reading, SQLite logging |
 | Phase 2 — AI Diagnostics | ✅ COMPLETE | Claude API integration, JSON output, 24h cache, disclaimer |
-| Phase 3 — Interface | PENDING | CLI, FastAPI, React dashboard |
+| Phase 3 — Interface | IN PROGRESS | Read-only CLI tools menu and read-only FastAPI backend shipped; React dashboard planned |
 | Phase 4 — Community | FUTURE | Public release, community DTC DB |
 
 Phase 1 and Phase 2 are fully implemented and tested on a real vehicle (2026-03-18).
@@ -31,6 +31,7 @@ open-mechanic/
 ├── README.md
 ├── CONTRIBUTING.md
 ├── AGENTS.md
+├── OPEN_MECHANIC_PROJECT.md
 ├── LICENSE                        (MIT)
 ├── pyproject.toml
 ├── .env.example
@@ -39,36 +40,52 @@ open-mechanic/
 ├── src/
 │   └── open_mechanic/             (package name: open_mechanic, underscore)
 │       ├── __init__.py
+│       ├── __main__.py            `open-mechanic` entry point
 │       ├── connection.py          OBD-II connection management
 │       ├── reader.py              Live sensor data polling
 │       ├── dtc.py                 DTC code reading + decoding
+│       ├── tools.py               Read-only CLI tools menu
+│       ├── local_store.py         Local JSON session logs
+│       ├── data/
+│       │   └── dtc_codes.json     Packaged copy of the DTC database
 │       ├── ai/
 │       │   ├── __init__.py
 │       │   ├── diagnose.py        Claude API integration
 │       │   └── prompts.py         Prompt templates
 │       ├── api/
 │       │   ├── __init__.py
-│       │   └── routes.py          FastAPI routes (Phase 3)
+│       │   ├── app.py             FastAPI app factory and read-only routes
+│       │   ├── schemas.py         Response and request models
+│       │   └── services.py        Service layer behind the routes
 │       └── db/
 │           ├── __init__.py
 │           └── models.py          SQLAlchemy models
 │
 ├── scripts/
 │   ├── test_connection.py         Standalone adapter test (no package import needed)
-│   └── seed_dtc_db.py             Populate local DTC database
+│   └── diagnose.py                One-shot AI diagnosis
 │
 ├── data/
 │   └── dtc_codes.json             Offline DTC reference database (522 codes)
 │
-├── tests/
+├── tests/                         pytest suite (100% line coverage gate)
 │
 ├── docs/
 │   ├── SETUP_LINUX.md
 │   ├── SETUP_MACOS.md
-│   └── SETUP_WINDOWS.md
+│   ├── SETUP_WINDOWS.md
+│   ├── API.md
+│   ├── AI_PROVIDERS.md
+│   ├── DISTRIBUTION.md
+│   ├── FUTURE_DEVELOPMENT_PLAN.md
+│   └── WEBSITE_DEVELOPMENT.md
+│
+├── website/                       Vite/TypeScript site for GitHub Pages
 │
 └── .github/
     ├── workflows/ci.yml
+    ├── workflows/pages.yml
+    ├── PULL_REQUEST_TEMPLATE.md
     └── ISSUE_TEMPLATE/
 ```
 
@@ -167,9 +184,9 @@ Never violate these. They exist for safety and legal reasons.
 ## Running the Project
 
 ```bash
-git clone https://github.com/yourusername/open-mechanic
+git clone https://github.com/speed785/open-mechanic
 cd open-mechanic
-pip install -e ".[dev]"
+pip install -e ".[dev,api]"
 
 cp .env.example .env
 # Edit .env: set ANTHROPIC_API_KEY
