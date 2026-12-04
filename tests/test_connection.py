@@ -65,6 +65,19 @@ def test_scan_ports_by_platform(monkeypatch: pytest.MonkeyPatch) -> None:
     assert scan_ports() == []
 
 
+def test_scan_ports_on_macos(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(connection.platform, "system", lambda: "Darwin")
+    monkeypatch.setattr(
+        connection.glob,
+        "glob",
+        lambda pattern: (
+            ["/dev/cu.usbserial-B"] if pattern.startswith("/dev/cu") else ["/dev/tty.usbserial-A"]
+        ),
+    )
+
+    assert scan_ports() == ["/dev/cu.usbserial-B", "/dev/tty.usbserial-A"]
+
+
 def test_connection_uses_env_port_and_protocol(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("OBD_PORT", "/dev/test")
     monkeypatch.setenv("OBD_PROTOCOL", "6")
