@@ -51,7 +51,7 @@ def scan_ports() -> list[str]:
     ports: list[str] = []
 
     if system_name == "Linux":
-        ports = glob.glob("/dev/ttyUSB*") + glob.glob("/dev/ttyACM*")
+        ports = glob.glob("/dev/ttyUSB*") + glob.glob("/dev/ttyACM*") + glob.glob("/dev/rfcomm*")
     elif system_name == "Darwin":
         ports = glob.glob("/dev/cu.usbserial-*") + glob.glob("/dev/tty.usbserial-*")
     elif system_name == "Windows":

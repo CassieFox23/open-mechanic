@@ -49,9 +49,13 @@ def test_scan_ports_by_platform(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         connection.glob,
         "glob",
-        lambda pattern: ["/dev/ttyUSB1"] if pattern == "/dev/ttyUSB*" else ["/dev/ttyACM0"],
+        lambda pattern: {
+            "/dev/ttyUSB*": ["/dev/ttyUSB1"],
+            "/dev/ttyACM*": ["/dev/ttyACM0"],
+            "/dev/rfcomm*": ["/dev/rfcomm0"],
+        }.get(pattern, []),
     )
-    assert scan_ports() == ["/dev/ttyACM0", "/dev/ttyUSB1"]
+    assert scan_ports() == ["/dev/rfcomm0", "/dev/ttyACM0", "/dev/ttyUSB1"]
 
     monkeypatch.setattr(connection.platform, "system", lambda: "Windows")
     monkeypatch.setattr(
