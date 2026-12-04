@@ -126,7 +126,7 @@ Output: DiagnosisResult dataclass
 - **Data structures**: dataclasses (not dicts, not Pydantic models in core layer)
 - **Linting**: ruff (`ruff check` + `ruff format`)
 - **Tests**: pytest
-- **AI model**: `claude-sonnet-4-5` (configurable via `ANTHROPIC_MODEL` env var)
+- **AI model**: `claude-sonnet-5-5` (configurable via `ANTHROPIC_MODEL` env var)
 - **Database**: SQLite dev path configurable via `DB_PATH` env var
 
 ---
@@ -195,7 +195,7 @@ All configured in `.env` (copy from `.env.example`):
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
 | `ANTHROPIC_API_KEY` | Yes | — | Claude API key |
-| `ANTHROPIC_MODEL` | No | `claude-sonnet-4-5` | Claude model to use |
+| `ANTHROPIC_MODEL` | No | `claude-sonnet-5-5` | Claude model to use |
 | `OBD_PORT` | No | platform default | Override OBD port (e.g. `COM3`, `/dev/ttyUSB0`) |
 | `OBD_BAUDRATE` | No | auto | Serial baudrate |
 | `OBD_PROTOCOL` | No | auto | OBD protocol number. Set `6` for ISO 15765-4 CAN 11/500 (most 2008+ cars). Skips slow auto-detection. |
