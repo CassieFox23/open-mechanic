@@ -58,6 +58,12 @@ ls -la /dev/ttyUSB0
 
 ---
 
+## Bluetooth Adapters
+
+Bluetooth ELM327 adapters work once they are paired and bound to a serial port such as `/dev/rfcomm0` with your distribution's BlueZ tools. open-mechanic scans `/dev/rfcomm*` along with `/dev/ttyUSB*` and `/dev/ttyACM*`, or you can pin it with `OBD_PORT=/dev/rfcomm0` in `.env`. Adapters that only speak Bluetooth Low Energy, or that only work with their own phone app, do not show up as a serial port.
+
+---
+
 ## Serial Port Permissions
 
 By default, `/dev/ttyUSB0` is owned by the `dialout` group. Add your user to that group:
