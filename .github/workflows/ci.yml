@@ -18,27 +18,19 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        python-version: ["3.11", "3.12"]
+        python-version: ["3.11", "3.12", "3.13", "3.14"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      - name: Set up uv and Python ${{ matrix.python-version }}
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           python-version: ${{ matrix.python-version }}
 
-      - name: Cache pip
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/pip
-          key: ${{ runner.os }}-pip-lint-${{ matrix.python-version }}-${{ hashFiles('pyproject.toml') }}
-          restore-keys: |
-            ${{ runner.os }}-pip-lint-${{ matrix.python-version }}-
-
-      - name: Install ruff
-        run: pip install ruff
+      - name: Install locked dependencies
+        run: uv sync --locked --extra dev
 
       - name: Run ruff check
         # Gracefully skip if src/ or scripts/ don't exist yet (pre-Phase 1)
@@ -46,76 +38,59 @@ jobs:
           TARGETS=""
           [ -d "src" ] && TARGETS="$TARGETS src/"
           [ -d "scripts" ] && TARGETS="$TARGETS scripts/"
-          if [ -n "$TARGETS" ]; then ruff check $TARGETS; else echo "No source directories yet — skipping lint"; fi
+          if [ -n "$TARGETS" ]; then uv run --no-sync ruff check $TARGETS; else echo "No source directories yet — skipping lint"; fi
 
       - name: Run ruff format check
         run: |
           TARGETS=""
           [ -d "src" ] && TARGETS="$TARGETS src/"
           [ -d "scripts" ] && TARGETS="$TARGETS scripts/"
-          if [ -n "$TARGETS" ]; then ruff format --check $TARGETS; else echo "No source directories yet — skipping format check"; fi
+          if [ -n "$TARGETS" ]; then uv run --no-sync ruff format --check $TARGETS; else echo "No source directories yet — skipping format check"; fi
 
   typecheck:
     name: Type check (mypy)
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        python-version: ["3.11", "3.12"]
+        python-version: ["3.11", "3.12", "3.13", "3.14"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      - name: Set up uv and Python ${{ matrix.python-version }}
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           python-version: ${{ matrix.python-version }}
 
-      - name: Cache pip
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/pip
-          key: ${{ runner.os }}-pip-typecheck-${{ matrix.python-version }}-${{ hashFiles('pyproject.toml') }}
-          restore-keys: |
-            ${{ runner.os }}-pip-typecheck-${{ matrix.python-version }}-
-
-      - name: Install package with dev and API dependencies
-        run: pip install -e ".[dev,api]"
+      - name: Install locked dependencies
+        run: uv sync --locked --extra dev --extra api
 
       - name: Run mypy
         run: |
-          if [ -d "src" ]; then mypy src/; else echo "src/ not yet created — skipping typecheck"; fi
+          if [ -d "src" ]; then uv run --no-sync mypy src/; else echo "src/ not yet created — skipping typecheck"; fi
 
   test:
     name: Tests (pytest)
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        python-version: ["3.11", "3.12"]
+        python-version: ["3.11", "3.12", "3.13", "3.14"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      - name: Set up uv and Python ${{ matrix.python-version }}
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           python-version: ${{ matrix.python-version }}
 
-      - name: Cache pip
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/pip
-          key: ${{ runner.os }}-pip-test-${{ matrix.python-version }}-${{ hashFiles('pyproject.toml') }}
-          restore-keys: |
-            ${{ runner.os }}-pip-test-${{ matrix.python-version }}-
-
-      - name: Install package with dev and API dependencies
-        run: |
-          if [ -f "pyproject.toml" ]; then pip install -e ".[dev,api]"; else pip install pytest; fi
+      - name: Install locked dependencies
+        run: uv sync --locked --extra dev --extra api
 
       - name: Run pytest
-        run: pytest tests/ -v --tb=short
+        run: uv run --no-sync pytest tests/ -v --tb=short
 
   website:
     name: Website (typecheck + build)
