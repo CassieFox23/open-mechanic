@@ -97,7 +97,7 @@ class DiagnosticEngine:
             msg = "ANTHROPIC_API_KEY is required to initialize DiagnosticEngine"
             raise ValueError(msg)
 
-        self._model: str = model or os.getenv("ANTHROPIC_MODEL") or "claude-sonnet-4-5"
+        self._model: str = model or os.getenv("ANTHROPIC_MODEL") or "claude-sonnet-5-5"
         self._client: anthropic.Anthropic = anthropic.Anthropic(api_key=resolved_api_key)
         self._cache: dict[str, tuple[DiagnosisResult, datetime]] = {}
         self._cache_ttl: float = 86400.0
@@ -141,7 +141,7 @@ class DiagnosticEngine:
         try:
             response = self._client.messages.create(
                 model=self._model,
-                max_tokens=1024,
+                max_tokens=4096,
                 system=DIAGNOSTIC_SYSTEM_PROMPT,
                 messages=[{"role": "user", "content": user_message}],
             )
