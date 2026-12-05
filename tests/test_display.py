@@ -298,3 +298,27 @@ def test_save_diagnosis_markdown_never_overwrites(tmp_path: Path) -> None:
     assert "Catalyst efficiency is low" in first.read_text(encoding="utf-8")
     assert "Second" in second.read_text(encoding="utf-8")
     assert "Third" in third.read_text(encoding="utf-8")
+
+
+def test_save_diagnosis_markdown_caps_codes_in_the_name(tmp_path: Path) -> None:
+    result = _result(dtc_codes=["P0300", "P0301", "P0302", "P0303", "P0304"])
+
+    path = save_diagnosis_markdown(result, "2018 Ford F-150", tmp_path)
+
+    assert path.name == "20260522-010203-P0300-P0301-P0302-and-2-more.md"
+
+
+def test_diagnosis_markdown_keeps_model_text_on_one_line() -> None:
+    result = _result(
+        summary="Low\n## injected heading",
+        likely_causes=["cause\n> fake quote"],
+        repair_steps=["step one\n\nstep two"],
+    )
+
+    markdown = diagnosis_markdown(result, "2018 Ford F-150")
+
+    assert "Low ## injected heading" in markdown
+    assert "- cause > fake quote" in markdown
+    assert "1. step one step two" in markdown
+    assert "\n## injected heading" not in markdown
+    assert markdown.endswith(f"> ⚠ {DISCLAIMER}")
