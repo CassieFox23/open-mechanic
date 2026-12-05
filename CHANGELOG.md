@@ -16,6 +16,10 @@ All notable changes to this fork are documented here, following [Keep a Changelo
 - A Dependabot configuration with weekly updates for the Python (uv) dependencies, the website's npm dependencies and GitHub Actions. Minor and patch bumps are grouped, and each updater waits seven days after a release.
 - A hardware report issue template for adapter, platform and vehicle results.
 - A CI check that the built wheel and source distribution both ship the DTC database.
+- Structured outputs for the Claude diagnosis (from Vageesh Hegde's upstream PR #3): the answer comes back in a fixed shape checked by pydantic, through the beta endpoint with server-side fallback (`fallbacks="default"`). A declined, truncated or malformed answer gives the disclaimer-bearing fallback, which is no longer cached.
+- A `local` AI provider: any OpenAI-compatible chat-completions server (llama.cpp's llama-server and the like), set with `OPEN_MECHANIC_AI_PROVIDER=local`, `OPEN_MECHANIC_LOCAL_URL` and `OPEN_MECHANIC_LOCAL_MODEL`. Only http(s) URLs without credentials, and redirects are refused.
+- An `offline` provider: a basic rule-based diagnosis from the fault code database that sends nothing anywhere. It is used when no provider and no `ANTHROPIC_API_KEY` are set.
+- Each CLI diagnosis is saved as a markdown file under `local_data/diagnoses/`, and `scripts/diagnose.py` takes `--markdown PATH`.
 
 ### Changed
 

@@ -115,7 +115,7 @@ uvicorn open_mechanic.api:create_app --factory --reload
 |-------|-----------|
 | Hardware | OBDLink EX USB adapter |
 | OBD Reading | `python-obd`, `pyserial` |
-| AI/LLM | Anthropic Claude via `ANTHROPIC_API_KEY` |
+| AI/LLM | Anthropic Claude via `ANTHROPIC_API_KEY` (default), a local OpenAI-compatible server, or offline rules ([docs/AI_PROVIDERS.md](docs/AI_PROVIDERS.md)) |
 | Backend | Python package + FastAPI read-only API |
 | Frontend | Vite/TypeScript static site now; dashboard planned for Phase 3 |
 | Database | SQLite → PostgreSQL |
@@ -139,7 +139,7 @@ Planned:
 
 - Interactive web dashboard and repair guide viewer
 - Docker/self-hosted deployment package
-- Additional AI provider backends beyond Anthropic
+- Cloud AI providers beyond Anthropic (a local server and offline rules are available now)
 
 ---
 

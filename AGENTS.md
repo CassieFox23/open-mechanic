@@ -111,7 +111,7 @@ Output: DiagnosisResult dataclass
 | `src/open_mechanic/dtc.py` | DTC reading, decoding from `data/dtc_codes.json`, clear gate |
 | `src/open_mechanic/db/models.py` | SQLAlchemy models, `init_db()`, `get_session()` |
 | `src/open_mechanic/ai/prompts.py` | Prompt templates, `format_diagnostic_prompt()` |
-| `src/open_mechanic/ai/diagnose.py` | Claude API client, JSON parsing, 24h cache, disclaimer injection |
+| `src/open_mechanic/ai/diagnose.py` | `DiagnosticEngine`: providers (anthropic, local, offline), structured output, 24h cache, disclaimer injection |
 | `data/dtc_codes.json` | Offline DTC reference: `{code, description, severity, category}` |
 | `scripts/test_connection.py` | Standalone adapter test, uses `python-obd` directly (no package import) |
 
@@ -200,6 +200,11 @@ All configured in `.env` (copy from `.env.example`):
 | `OBD_BAUDRATE` | No | auto | Serial baudrate |
 | `OBD_PROTOCOL` | No | auto | OBD protocol number. Set `6` for ISO 15765-4 CAN 11/500 (most 2008+ cars). Skips slow auto-detection. |
 | `DB_PATH` | No | `data/sessions.db` | SQLite database path |
+| `OPEN_MECHANIC_AI_PROVIDER` | No | `anthropic`, or `offline` with no key | `anthropic`, `local` or `offline` (see docs/AI_PROVIDERS.md) |
+| `OPEN_MECHANIC_LOCAL_URL` | For `local` | — | OpenAI-compatible base URL, e.g. `http://127.0.0.1:8080/v1` |
+| `OPEN_MECHANIC_LOCAL_MODEL` | For `local` | — | Model name the local server expects |
+| `OPEN_MECHANIC_LOCAL_API_KEY` | No | — | Bearer key for the local server |
+| `OPEN_MECHANIC_LOCAL_TIMEOUT` | No | `120` | Local request timeout in seconds |
 
 ---
 
