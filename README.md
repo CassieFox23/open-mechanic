@@ -137,6 +137,7 @@ Available now:
 - Read-only FastAPI backend for vehicle profile, live sensors, DTCs, health snapshot, and diagnosis
 - One-shot AI diagnosis script backed by Anthropic Claude
 - Session logs in SQLite (`DB_PATH`, default `data/sessions.db`) and as local JSONL files
+- Each CLI diagnosis is also saved as a markdown file under `local_data/diagnoses/`
 - Vite/TypeScript public website
 
 Planned:

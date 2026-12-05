@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 # pyright: reportMissingTypeStubs=false
+import re
+from pathlib import Path
+
 from rich.console import Console
 from rich.markup import escape
 from rich.panel import Panel
@@ -84,3 +87,86 @@ def render_diagnosis(console: Console, result: DiagnosisResult, vehicle_label: s
     console.print(details)
     console.print()
     console.print(f"[yellow dim]⚠ {escape(result.disclaimer)}[/yellow dim]")
+
+
+def diagnosis_markdown(result: DiagnosisResult, vehicle_label: str) -> str:
+    """Return a diagnosis as a markdown document, without a trailing newline.
+
+    Args:
+        result: The diagnosis returned by the engine.
+        vehicle_label: Vehicle description for the title, built by the caller.
+    """
+    severity_label = severity_style(result.severity)[1].partition(" ")[2]
+    codes_text = ", ".join(result.dtc_codes) or "none"
+
+    low = result.estimated_cost_usd.get("low", 0)
+    high = result.estimated_cost_usd.get("high", 0)
+    cost_text = f"${low:,} – ${high:,}" if low or high else "unknown"
+    diy_label = "Yes" if result.diy_feasible else "No"
+
+    lines = [
+        f"# Diagnosis: {vehicle_label}",
+        "",
+        f"Date: {result.timestamp:%Y-%m-%d %H:%M}",
+        "",
+        f"Severity: {severity_label}",
+        "",
+        f"Fault codes: {codes_text}",
+        "",
+        "## Summary",
+        "",
+        result.summary,
+        "",
+    ]
+
+    if result.likely_causes:
+        lines.extend(["## Likely causes", ""])
+        lines.extend(f"- {cause}" for cause in result.likely_causes)
+        lines.append("")
+
+    if result.repair_steps:
+        lines.extend(["## Repair steps", ""])
+        lines.extend(f"{i}. {step}" for i, step in enumerate(result.repair_steps, 1))
+        lines.append("")
+
+    lines.extend(
+        [
+            "## Details",
+            "",
+            f"- Estimated cost: {cost_text}",
+            f"- DIY: {diy_label} ({result.diy_difficulty})",
+            f"- Urgency: {result.urgency.capitalize()}",
+            "",
+            f"> ⚠ {result.disclaimer}",
+        ]
+    )
+    return "\n".join(lines)
+
+
+def save_diagnosis_markdown(result: DiagnosisResult, vehicle_label: str, directory: Path) -> Path:
+    """Write a diagnosis as a markdown file in a directory and return its path.
+
+    The file is named from the result's timestamp and fault codes. An existing file is
+    never overwritten: a counter suffix (-2, -3, ...) is added to the name instead.
+
+    Args:
+        result: The diagnosis returned by the engine.
+        vehicle_label: Vehicle description for the title, built by the caller.
+        directory: Folder to save into. It is created, with parents, when missing.
+    """
+    directory.mkdir(parents=True, exist_ok=True)
+    codes = re.sub(r"[^A-Za-z0-9-]", "", "-".join(result.dtc_codes)) or "no-codes"
+    stem = f"{result.timestamp:%Y%m%d-%H%M%S}-{codes}"
+    text = diagnosis_markdown(result, vehicle_label) + "\n"
+
+    path = directory / f"{stem}.md"
+    counter = 2
+    while True:
+        try:
+            with path.open("x", encoding="utf-8") as handle:
+                _ = handle.write(text)
+        except FileExistsError:
+            path = directory / f"{stem}-{counter}.md"
+            counter += 1
+        else:
+            return path

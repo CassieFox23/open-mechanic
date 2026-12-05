@@ -8,6 +8,7 @@ Usage:
     python scripts/diagnose.py --vehicle "2018 Ford F-150" --mileage 85000
     python scripts/diagnose.py --vehicle "2018 Ford F-150" --mileage 85000 --protocol 6
     python scripts/diagnose.py --vehicle "2018 Ford F-150" --mileage 85000 --no-cache
+    python scripts/diagnose.py --vehicle "2018 Ford F-150" --mileage 85000 --markdown out/p0420.md
 """
 
 from __future__ import annotations
@@ -19,6 +20,7 @@ import sys
 import time
 from dataclasses import dataclass
 from datetime import datetime
+from pathlib import Path
 
 from rich.console import Console
 from rich.markup import escape
@@ -31,7 +33,7 @@ from open_mechanic.ai.diagnose import DiagnosticEngine, DiagnosticError
 from open_mechanic.ai.prompts import format_mileage
 from open_mechanic.connection import OBDConnection
 from open_mechanic.db.models import VehicleProfile
-from open_mechanic.display import render_diagnosis
+from open_mechanic.display import diagnosis_markdown, render_diagnosis
 from open_mechanic.dtc import DTCCode, DTCReader
 from open_mechanic.reader import SensorPoller, SensorValue
 
@@ -45,6 +47,7 @@ class _Args:
     protocol: str | None
     model: str | None
     no_cache: bool
+    markdown: str | None
 
 
 logging.getLogger("obd").setLevel(logging.CRITICAL)
@@ -155,6 +158,12 @@ def _parse_args() -> _Args:
         action="store_true",
         help="Bypass the 24h result cache",
     )
+    _ = parser.add_argument(
+        "--markdown",
+        metavar="PATH",
+        default=None,
+        help="Also write the diagnosis as a markdown file at PATH (parent folders are created)",
+    )
     parsed = vars(parser.parse_args())
     return _Args(
         vehicle=_require_str(parsed.get("vehicle"), "vehicle"),
@@ -164,6 +173,7 @@ def _parse_args() -> _Args:
         protocol=_require_optional_str(parsed.get("protocol"), "protocol"),
         model=_require_optional_str(parsed.get("model"), "model"),
         no_cache=_require_bool(parsed.get("no_cache"), "no_cache"),
+        markdown=_require_optional_str(parsed.get("markdown"), "markdown"),
     )
 
 
@@ -361,7 +371,8 @@ def main() -> int:  # noqa: PLR0911
         return 1
 
     # ── Display result ────────────────────────────────────────────────────────
-    render_diagnosis(console, result, f"{vehicle_str} ({format_mileage(args.mileage)})")
+    vehicle_label = f"{vehicle_str} ({format_mileage(args.mileage)})"
+    render_diagnosis(console, result, vehicle_label)
 
     # ── Footer ────────────────────────────────────────────────────────────────
     elapsed = time.monotonic() - start_time
@@ -370,6 +381,18 @@ def main() -> int:  # noqa: PLR0911
 
     if connected:
         obd_connection.disconnect()
+
+    if args.markdown:
+        markdown_path = Path(args.markdown)
+        try:
+            markdown_path.parent.mkdir(parents=True, exist_ok=True)
+            _ = markdown_path.write_text(
+                diagnosis_markdown(result, vehicle_label) + "\n", encoding="utf-8"
+            )
+        except OSError as exc:
+            console.print(f"[bold red]✗ Could not write markdown:[/bold red] {escape(str(exc))}")
+            return 1
+        console.print(f"[dim]Markdown saved to {escape(str(markdown_path))}[/dim]")
 
     return 0
 

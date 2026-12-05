@@ -9,6 +9,7 @@ from typing import Any, Protocol
 LOCAL_DATA_DIR = Path("local_data")
 PROFILE_PATH = LOCAL_DATA_DIR / "vehicle_profile.json"
 SESSIONS_DIR = LOCAL_DATA_DIR / "sessions"
+DIAGNOSES_DIR = LOCAL_DATA_DIR / "diagnoses"
 
 
 @dataclass

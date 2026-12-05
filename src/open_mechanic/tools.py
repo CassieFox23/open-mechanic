@@ -25,9 +25,10 @@ from open_mechanic.connection import OBDConnection, scan_ports
 from open_mechanic.db.models import VehicleProfile as DiagnosticVehicle
 from open_mechanic.db.models import init_db
 from open_mechanic.db.recorder import SessionDatabase
-from open_mechanic.display import render_diagnosis, severity_style
+from open_mechanic.display import render_diagnosis, save_diagnosis_markdown, severity_style
 from open_mechanic.dtc import DTCReader
 from open_mechanic.local_store import (
+    DIAGNOSES_DIR,
     PROFILE_PATH,
     SESSIONS_DIR,
     SessionLog,
@@ -702,6 +703,13 @@ def show_diagnosis(
     payload = asdict(result)
     payload["timestamp"] = result.timestamp.isoformat(timespec="seconds")
     log.write("diagnosis", payload)
+
+    try:
+        saved_path = save_diagnosis_markdown(result, vehicle_label, DIAGNOSES_DIR)
+    except OSError as exc:
+        console.print(f"[dim]Could not save the diagnosis as markdown: {escape(str(exc))}[/dim]")
+    else:
+        console.print(f"[dim]Saved as markdown: {escape(str(saved_path))}[/dim]")
 
 
 def _confirm_send(console: Console, destination: str) -> bool:
