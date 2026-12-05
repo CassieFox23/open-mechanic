@@ -53,5 +53,5 @@ For API smoke tests without hardware, the backend returns `connected=false` rath
 - Add packaged-data verification for wheels and source distributions.
 - Add Docker images only after the API surface is stable enough for dashboard work.
 - Decide whether hardware access in containers is an official supported path.
-- Add a changelog before tagging the first public release.
+- Add a changelog before tagging the first public release. DONE in `CHANGELOG.md`.
 - Keep the website clear about current local-first status versus hosted future plans.

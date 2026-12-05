@@ -1,0 +1,106 @@
+name: Hardware Report
+description: Share how an OBD-II adapter worked with your computer and vehicle
+title: "[Hardware]: "
+labels: ["hardware"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Reports like this tell other users which adapters and platforms work. Reports that something did **not** work are just as useful.
+
+        **Do not include your VIN, licence plate or anything else that identifies your vehicle.** Year, make, model and engine are enough.
+
+  - type: input
+    id: adapter
+    attributes:
+      label: Adapter
+      description: Brand and model, and the chip if you know it (FTDI, STN, ELM327 clone)
+      placeholder: e.g. OBDLink EX (FTDI, STN chip)
+    validations:
+      required: true
+
+  - type: dropdown
+    id: link
+    attributes:
+      label: Connection
+      options:
+        - USB
+        - Bluetooth (serial, /dev/rfcomm*)
+        - Bluetooth LE
+        - Other
+    validations:
+      required: true
+
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating System
+      options:
+        - Linux
+        - macOS
+        - Windows
+    validations:
+      required: true
+
+  - type: input
+    id: os_version
+    attributes:
+      label: OS version
+      placeholder: e.g. Fedora 44, macOS 15.3, Windows 11 24H2
+    validations:
+      required: true
+
+  - type: input
+    id: port
+    attributes:
+      label: Port used
+      placeholder: e.g. /dev/ttyUSB0, /dev/rfcomm0, /dev/cu.usbserial-XXXX, COM3
+    validations:
+      required: false
+
+  - type: input
+    id: vehicle
+    attributes:
+      label: Vehicle
+      description: Year, make, model and engine. No VIN.
+      placeholder: e.g. 2020 Toyota Corolla 2.0L
+    validations:
+      required: true
+
+  - type: input
+    id: protocol
+    attributes:
+      label: OBD protocol
+      description: The OBD_PROTOCOL value you used, or "auto"
+      placeholder: e.g. 6 (ISO 15765-4 CAN 11/500)
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: worked
+    attributes:
+      label: What worked
+      options:
+        - label: Adapter detected and connected
+        - label: Live sensors
+        - label: Fault codes
+        - label: Readiness monitors
+        - label: Freeze frame
+        - label: AI diagnosis
+
+  - type: textarea
+    id: output
+    attributes:
+      label: Output
+      description: Output of `python scripts/test_connection.py` or the failing command. Remove anything that identifies your vehicle.
+      render: shell
+    validations:
+      required: false
+
+  - type: textarea
+    id: notes
+    attributes:
+      label: Notes
+      description: Anything else, such as drivers you installed or settings you changed
+    validations:
+      required: false
