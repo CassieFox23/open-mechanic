@@ -128,7 +128,7 @@ def format_mode6_results(results: list[Mode6TestResult]) -> str:
 
     hidden_count = len(results) - len(visible)
     if hidden_count > 0:
-        lines.append(f"  ({hidden_count} additional passed/unchanged Mode 6 tests omitted)")
+        lines.append(f"  ({hidden_count} additional Mode 6 tests omitted)")
     return "\n".join(lines)
 
 
