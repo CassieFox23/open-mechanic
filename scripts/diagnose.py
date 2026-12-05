@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from rich.console import Console
+from rich.markup import escape
 from rich.panel import Panel
 from rich.progress import Progress, SpinnerColumn, TextColumn
 from rich.table import Table
@@ -152,7 +153,7 @@ def _parse_args() -> _Args:
         "--model",
         metavar="MODEL",
         default=None,
-        help="AI model override (default: from ANTHROPIC_MODEL env)",
+        help="AI model override (default: ANTHROPIC_MODEL, or OPEN_MECHANIC_LOCAL_MODEL with the local provider)",
     )
     _ = parser.add_argument(
         "--no-cache",
@@ -415,8 +416,8 @@ def main() -> int:  # noqa: PLR0911
 
     except ValueError as exc:
         console.print(
-            f"[bold red]✗ Configuration error:[/bold red] {exc}\n"
-            + "[dim]Hint: Set ANTHROPIC_API_KEY in your .env file[/dim]"
+            f"[bold red]✗ Configuration error:[/bold red] {escape(str(exc))}\n"
+            + "[dim]Hint: check the AI provider settings in your .env file[/dim]"
         )
         return 1
     except DiagnosticError as exc:
