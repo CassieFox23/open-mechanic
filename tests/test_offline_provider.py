@@ -39,6 +39,12 @@ def test_no_env_and_no_key_resolves_to_offline(monkeypatch: pytest.MonkeyPatch) 
     assert engine._client is None
 
 
+def test_blank_key_in_env_counts_as_no_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "   ")
+
+    assert DiagnosticEngine().provider == "offline"
+
+
 def test_key_argument_without_provider_resolves_to_anthropic(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
