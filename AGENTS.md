@@ -109,6 +109,7 @@ Output: DiagnosisResult dataclass
 | `src/open_mechanic/connection.py` | OBD connection management, port auto-detection, reconnect logic |
 | `src/open_mechanic/reader.py` | Live sensor polling, `SensorPoller` class, `get_snapshot()` |
 | `src/open_mechanic/dtc.py` | DTC reading, decoding from `data/dtc_codes.json`, clear gate |
+| `src/open_mechanic/mode6.py` | Read-only OBD-II Mode 6 monitor results and the misfire summary (from Josh Archer's PR #2) |
 | `src/open_mechanic/db/models.py` | SQLAlchemy models, `init_db()`, `get_session()` |
 | `src/open_mechanic/ai/prompts.py` | Prompt templates, `format_diagnostic_prompt()` |
 | `src/open_mechanic/ai/diagnose.py` | `DiagnosticEngine`: providers (anthropic, local, offline), structured output, 24h cache, disclaimer injection |

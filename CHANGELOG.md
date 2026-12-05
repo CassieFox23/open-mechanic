@@ -20,6 +20,7 @@ All notable changes to this fork are documented here, following [Keep a Changelo
 - A `local` AI provider: any OpenAI-compatible chat-completions server (llama.cpp's llama-server and the like), set with `OPEN_MECHANIC_AI_PROVIDER=local`, `OPEN_MECHANIC_LOCAL_URL` and `OPEN_MECHANIC_LOCAL_MODEL`. Only http(s) URLs without credentials, and redirects are refused.
 - An `offline` provider: a basic rule-based diagnosis from the fault code database that sends nothing anywhere. It is used when no provider and no `ANTHROPIC_API_KEY` are set.
 - Each CLI diagnosis is saved as a markdown file under `local_data/diagnoses/`, and `scripts/diagnose.py` takes `--markdown PATH`.
+- Mode 6 misfire diagnostics (from Josh Archer's upstream PR #2, issue #1): read-only Mode 6 monitor results in a `mode6` tool, `/api/mode6`, the health snapshot, the snapshot API and the AI prompt, with a misfire summary that combines failed misfire monitors, P030x/P031x codes and fuel trims. A pending misfire code is reported as pending, not confirmed.
 
 ### Changed
 
