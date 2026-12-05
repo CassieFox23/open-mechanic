@@ -1,27 +1,26 @@
 # Future Development Plan
 
-Last reviewed: 2026-05-22
+Last reviewed: 2026-12-04
 
 This document captures the current repository status and the most useful next improvements for open-mechanic. It is intended as a working plan for future development, not a release promise.
 
 ## Current Status
 
-- Core package: Python package under `src/open_mechanic` with OBD connection handling, live sensor polling, DTC reading/decoding, local session logging, SQLite models, Anthropic-backed AI diagnostics, and a read-only FastAPI backend.
-- CLI: `open-mechanic` entry point and read-only tools menu exist. `scripts/diagnose.py` also provides a direct diagnosis script.
+- Core package: Python package under `src/open_mechanic` with OBD connection handling, live sensor polling, DTC reading/decoding, session logging to SQLite and local JSONL files, Anthropic-backed AI diagnostics, and a read-only FastAPI backend.
+- CLI: `open-mechanic` entry point and read-only tools menu exist, including an AI diagnosis tool that shows what it will send and asks first. `scripts/diagnose.py` also provides a direct diagnosis script.
 - Website: Vite/TypeScript static site under `website/`, deployed through GitHub Pages workflows.
 - Docs: Platform setup docs exist for Linux, macOS, and Windows.
 - Tests: Python package line coverage is at 100% across connection, DTC, reader, AI diagnostics, local storage, DB models, CLI helper paths, and API paths.
 
 ## Verified Checks
 
-These checks were run locally with `uv` using Python 3.11:
+CI runs these on Python 3.11, 3.12, 3.13 and 3.14, with the versions pinned in `uv.lock`:
 
-- `uv run --extra dev --extra api pytest`: pass, 134 tests, 100% line coverage.
-- `uv run --extra dev --extra api ruff check src scripts tests`: pass.
-- `uv run --extra dev --extra api mypy src`: pass.
-- `cd website && npm ci && npm run build`: pass.
-
-Environment note: the system `python3` is Apple Python 3.9.6, below the project requirement of Python 3.11+. `uv` successfully created a local `.venv` for validation.
+- `uv sync --locked --extra dev --extra api`
+- `uv run --no-sync ruff check` and `ruff format --check` on `src/` and `scripts/`: pass.
+- `uv run --no-sync mypy src/`: pass.
+- `uv run --no-sync pytest tests/`: pass, 100% line coverage.
+- `cd website && npm ci && npm run build` on Node 24: pass.
 
 ## Highest Priority Improvements
 

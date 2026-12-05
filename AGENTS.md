@@ -52,6 +52,7 @@ open-mechanic/
 │       │   ├── __init__.py
 │       │   ├── diagnose.py        Claude API integration
 │       │   └── prompts.py         Prompt templates
+│       ├── display.py             Severity colours and the diagnosis panel
 │       ├── api/
 │       │   ├── __init__.py
 │       │   ├── app.py             FastAPI app factory and read-only routes
@@ -59,7 +60,8 @@ open-mechanic/
 │       │   └── services.py        Service layer behind the routes
 │       └── db/
 │           ├── __init__.py
-│           └── models.py          SQLAlchemy models
+│           ├── models.py          SQLAlchemy models
+│           └── recorder.py        Writes CLI sessions to SQLite
 │
 ├── scripts/
 │   ├── test_connection.py         Standalone adapter test (no package import needed)
@@ -127,6 +129,8 @@ Output: DiagnosisResult dataclass
 | `src/open_mechanic/reader.py` | Live sensor polling, `SensorPoller` class, `get_snapshot()` |
 | `src/open_mechanic/dtc.py` | DTC reading, decoding from `data/dtc_codes.json`, clear gate |
 | `src/open_mechanic/db/models.py` | SQLAlchemy models, `init_db()`, `get_session()` |
+| `src/open_mechanic/db/recorder.py` | `SessionDatabase`: writes each CLI session's readings, DTCs and diagnoses to SQLite; a database error never stops a scan |
+| `src/open_mechanic/display.py` | Severity colours and the diagnosis panel, shared by the CLI and `scripts/diagnose.py` |
 | `src/open_mechanic/ai/prompts.py` | Prompt templates, `format_diagnostic_prompt()` |
 | `src/open_mechanic/ai/diagnose.py` | Claude API client, JSON parsing, 24h cache, disclaimer injection |
 | `data/dtc_codes.json` | Offline DTC reference: `{code, description, severity, category}` |

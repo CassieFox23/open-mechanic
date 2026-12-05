@@ -1,23 +1,28 @@
 # Distribution Notes
 
-Last reviewed: 2026-05-22
+Last reviewed: 2026-12-04
 
 open-mechanic is installable as an editable Python package today. The repo is not yet packaged for PyPI, Homebrew, Docker, or hosted multi-user deployment.
 
 ## Local Install
 
 ```bash
-pip install -e ".[dev,api]"
+uv sync --locked --extra dev --extra api
 ```
 
-Use Python 3.11 or newer. The local development checks have been verified with `uv`, which can create an isolated Python 3.11 environment even when the system Python is older.
+`uv` installs the exact versions in `uv.lock`, the same set CI tests, and can fetch a Python 3.11+ even when the system Python is older. Plain pip works too, without the lockfile:
+
+```bash
+pip install -e ".[dev,api]"
+```
 
 ## Runtime Modes
 
 CLI:
 
 ```bash
-open-mechanic
+open-mechanic            # read-only tools menu
+open-mechanic diagnose   # AI diagnosis; shows what it will send and asks first
 ```
 
 API:
