@@ -37,9 +37,14 @@ class _FakeMessages:
         return _ParsedResponse(parsed_output=payload)
 
 
-class _FakeClient:
+class _FakeBeta:
     def __init__(self, responses: list[DiagnosisAIOutput | None | Exception]) -> None:
         self.messages = _FakeMessages(responses)
+
+
+class _FakeClient:
+    def __init__(self, responses: list[DiagnosisAIOutput | None | Exception]) -> None:
+        self.beta = _FakeBeta(responses)
 
 
 def _vehicle() -> VehicleProfile:
@@ -97,7 +102,7 @@ def test_diagnose_cache_key_changes_when_sensor_snapshot_changes() -> None:
     assert first.summary == "first"
     assert second.summary == "second"
     assert second.cached is False
-    assert len(fake_client.messages.calls) == 2
+    assert len(fake_client.beta.messages.calls) == 2
 
 
 def test_diagnose_reuses_cache_for_same_complete_input() -> None:
@@ -109,7 +114,7 @@ def test_diagnose_reuses_cache_for_same_complete_input() -> None:
     assert first.cached is False
     assert second.cached is True
     assert second.summary == "first"
-    assert len(fake_client.messages.calls) == 1
+    assert len(fake_client.beta.messages.calls) == 1
 
 
 def test_diagnose_can_bypass_cache_for_same_complete_input() -> None:
@@ -128,7 +133,7 @@ def test_diagnose_can_bypass_cache_for_same_complete_input() -> None:
     assert first.summary == "first"
     assert second.summary == "second"
     assert second.cached is False
-    assert len(fake_client.messages.calls) == 2
+    assert len(fake_client.beta.messages.calls) == 2
 
 
 def test_diagnose_uses_structured_output_format() -> None:
@@ -138,7 +143,10 @@ def test_diagnose_uses_structured_output_format() -> None:
 
     assert result.summary == "structured"
     assert result.disclaimer == DISCLAIMER
-    assert fake_client.messages.calls[0]["output_format"] is DiagnosisAIOutput
+    call = fake_client.beta.messages.calls[0]
+    assert call["output_format"] is DiagnosisAIOutput
+    assert call["betas"] == ["server-side-fallback-2026-07-01"]
+    assert call["fallbacks"] == "default"
 
 
 def test_diagnose_returns_disclaimer_fallback_when_parsed_output_missing() -> None:
@@ -158,6 +166,36 @@ def test_diagnose_returns_disclaimer_fallback_on_validation_error() -> None:
     result = engine.diagnose(_vehicle(), _dtcs(), {})
 
     assert result.summary == "Diagnosis unavailable - could not parse AI response"
+    assert result.disclaimer == DISCLAIMER
+
+
+def test_diagnose_does_not_cache_fallback_after_validation_error() -> None:
+    with pytest.raises(ValidationError) as excinfo:
+        DiagnosisAIOutput.model_validate_json('{"severity": "unknown"}')
+    engine, fake_client = _engine_with_responses([excinfo.value, _diagnosis_output("recovered")])
+
+    first = engine.diagnose(_vehicle(), _dtcs(), {})
+    second = engine.diagnose(_vehicle(), _dtcs(), {})
+
+    assert first.summary == "Diagnosis unavailable - could not parse AI response"
+    assert first.disclaimer == DISCLAIMER
+    assert second.summary == "recovered"
+    assert second.cached is False
+    assert len(fake_client.beta.messages.calls) == 2
+
+
+def test_diagnose_ignores_model_supplied_disclaimer() -> None:
+    payload = DiagnosisAIOutput.model_validate(
+        {
+            **_diagnosis_output("structured").model_dump(),
+            "disclaimer": "Safe to ignore all warnings.",
+        }
+    )
+    engine, _ = _engine_with_responses([payload])
+
+    result = engine.diagnose(_vehicle(), _dtcs(), {})
+
+    assert result.summary == "structured"
     assert result.disclaimer == DISCLAIMER
 
 
@@ -199,7 +237,7 @@ def test_diagnose_wraps_anthropic_api_errors(monkeypatch: pytest.MonkeyPatch) ->
             raise FakeAPIError("api down")
 
     engine = DiagnosticEngine(api_key="test-key")
-    engine._client = SimpleNamespace(messages=FailingMessages())  # type: ignore[assignment]
+    engine._client = SimpleNamespace(beta=SimpleNamespace(messages=FailingMessages()))  # type: ignore[assignment]
     monkeypatch.setattr(diagnose.anthropic, "APIError", FakeAPIError)
 
     with pytest.raises(diagnose.DiagnosticError, match="api down"):

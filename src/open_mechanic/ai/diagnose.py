@@ -25,6 +25,8 @@ DISCLAIMER = (
     "mechanical advice. Consult a qualified mechanic before making safety-critical repairs."
 )
 
+FALLBACK_BETA = "server-side-fallback-2026-07-01"
+
 DiagnosisSeverity = Literal["info", "warning", "critical", "do_not_drive"]
 DiyDifficulty = Literal["easy", "moderate", "hard", "professional_only"]
 Urgency = Literal["immediate", "soon", "next_service", "monitor"]
@@ -170,12 +172,14 @@ class DiagnosticEngine:
         user_message = format_diagnostic_prompt(vehicle, dtcs, snapshot)
 
         try:
-            response = self._client.messages.parse(
+            response = self._client.beta.messages.parse(
                 model=self._model,
                 max_tokens=1024,
                 system=DIAGNOSTIC_SYSTEM_PROMPT,
                 messages=[{"role": "user", "content": user_message}],
                 output_format=DiagnosisAIOutput,
+                betas=[FALLBACK_BETA],
+                fallbacks="default",
             )
             parsed = response.parsed_output
             if parsed is None:
@@ -188,10 +192,9 @@ class DiagnosticEngine:
             )
             self._cache[key] = (result, datetime.now())
             return result
-        except (ValidationError, TypeError, ValueError) as exc:
+        except (ValidationError, ValueError) as exc:
             logger.error("Failed to parse Claude structured diagnosis: %s", exc)
             fallback_result = _fallback_result(dtc_codes=dtc_codes, vehicle_str=vehicle_str)
-            self._cache[key] = (fallback_result, datetime.now())
             return fallback_result
         except anthropic.APIError as exc:
             logger.error("Claude API error during diagnostic call: %s", exc)

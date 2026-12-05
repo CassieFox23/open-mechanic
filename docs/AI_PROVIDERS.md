@@ -7,8 +7,9 @@ open-mechanic currently uses Anthropic Claude through `ANTHROPIC_API_KEY`. That 
 ## Current State
 
 - `DiagnosticEngine` owns Anthropic client setup, structured output requests, response mapping, cache behavior, and disclaimer injection.
-- Diagnosis shape is defined by the Pydantic model `DiagnosisAIOutput` and requested through `client.messages.parse(..., output_format=DiagnosisAIOutput)`.
+- Diagnosis shape is defined by the Pydantic model `DiagnosisAIOutput` and requested through `client.beta.messages.parse(..., output_format=DiagnosisAIOutput)` with server-side fallback (`fallbacks="default"`).
 - The application always injects the safety disclaimer; it is not taken from the model response.
+- A declined, truncated or malformed answer gives the disclaimer-bearing fallback diagnosis, which is not cached.
 - `ANTHROPIC_MODEL` can override the default model.
 - API and CLI callers should depend on `DiagnosticEngine` behavior instead of calling an LLM SDK directly.
 
