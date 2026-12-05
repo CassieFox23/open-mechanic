@@ -35,7 +35,8 @@ LOCAL_MAX_TOKENS = 4096
 
 PROVIDER_ENV = "OPEN_MECHANIC_AI_PROVIDER"
 DEFAULT_PROVIDER = "anthropic"
-VALID_PROVIDERS = ("anthropic", "local")
+VALID_PROVIDERS = ("anthropic", "local", "offline")
+OFFLINE_MODEL = "rules"
 DEFAULT_ANTHROPIC_MODEL = "claude-sonnet-4-5"
 DEFAULT_LOCAL_TIMEOUT = 120.0
 
@@ -189,6 +190,63 @@ def _result_from_ai_output(
     return result
 
 
+_OFFLINE_SEVERITY_RANK = {"info": 0, "warning": 1, "critical": 2}
+_OFFLINE_URGENCY: dict[str, Urgency] = {
+    "critical": "immediate",
+    "warning": "soon",
+    "info": "monitor",
+}
+_OFFLINE_REPAIR_STEPS = [
+    "Look up each code's common causes for your vehicle in its service manual or a repair database.",
+    "Check for other codes and recent repairs; fix the first code that set before the others.",
+    "Have a qualified mechanic confirm the cause before replacing parts.",
+]
+_OFFLINE_NO_CODES_STEPS = ["No action needed unless the car shows symptoms."]
+
+
+def _offline_severity(value: str) -> str:
+    return value if value in _OFFLINE_SEVERITY_RANK else "warning"
+
+
+def _offline_result(
+    dtcs: list[DTCCode],
+    *,
+    dtc_codes: list[str],
+    vehicle_str: str,
+) -> DiagnosisResult:
+    """Build a cautious diagnosis from the offline code database alone."""
+    if dtcs:
+        severity = max(
+            (_offline_severity(dtc.severity) for dtc in dtcs),
+            key=_OFFLINE_SEVERITY_RANK.__getitem__,
+        )
+        noun = "fault code" if len(dtcs) == 1 else "fault codes"
+        summary = (
+            f"{len(dtcs)} {noun} from the offline database: {', '.join(dtc_codes)}. "
+            "Basic rules only, no AI was used."
+        )
+        repair_steps = list(_OFFLINE_REPAIR_STEPS)
+    else:
+        severity = "info"
+        summary = "No fault codes reported. Basic rules only, no AI was used."
+        repair_steps = list(_OFFLINE_NO_CODES_STEPS)
+
+    return DiagnosisResult(
+        severity=severity,
+        summary=summary,
+        likely_causes=[f"{dtc.code}: {dtc.description}" for dtc in dtcs],
+        repair_steps=repair_steps,
+        estimated_cost_usd={"low": 0, "high": 0},
+        diy_feasible=False,
+        diy_difficulty="moderate",
+        urgency=_OFFLINE_URGENCY[severity],
+        disclaimer=DISCLAIMER,
+        dtc_codes=dtc_codes,
+        vehicle_str=vehicle_str,
+        timestamp=datetime.now(),
+    )
+
+
 class DiagnosticEngine:
     def __init__(
         self,
@@ -196,9 +254,10 @@ class DiagnosticEngine:
         model: str | None = None,
         provider: str | None = None,
     ) -> None:
-        resolved_provider = (
-            (provider or os.getenv(PROVIDER_ENV) or DEFAULT_PROVIDER).strip().lower()
-        )
+        resolved_provider = (provider or os.getenv(PROVIDER_ENV) or "").strip().lower()
+        if not resolved_provider:
+            has_key = bool(api_key or os.getenv("ANTHROPIC_API_KEY"))
+            resolved_provider = DEFAULT_PROVIDER if has_key else "offline"
         if resolved_provider not in VALID_PROVIDERS:
             msg = (
                 f"Unknown AI provider {resolved_provider!r}; "
@@ -216,6 +275,8 @@ class DiagnosticEngine:
 
         if resolved_provider == "local":
             self._model: str = self._configure_local(model)
+        elif resolved_provider == "offline":
+            self._model = OFFLINE_MODEL
         else:
             self._model = self._configure_anthropic(api_key, model)
 
@@ -258,8 +319,20 @@ class DiagnosticEngine:
         return resolved_model
 
     @property
+    def provider(self) -> str:
+        """Resolved provider name: anthropic, local or offline."""
+        return self._provider
+
+    @property
+    def sends_data(self) -> bool:
+        """Whether diagnosis data leaves this process for an AI server."""
+        return self._provider != "offline"
+
+    @property
     def destination(self) -> str:
         """Short label for where diagnosis requests are sent."""
+        if self._provider == "offline":
+            return "offline rules on this machine (no AI)"
         if self._provider == "local":
             return f"local server {self._local_url} ({self._model})"
         return f"Anthropic ({self._model})"
@@ -355,6 +428,9 @@ class DiagnosticEngine:
     ) -> DiagnosisResult:
         vehicle_str = f"{vehicle.year} {vehicle.make} {vehicle.model} ({vehicle.mileage:,} miles)"
         dtc_codes = [dtc.code for dtc in dtcs]
+
+        if self._provider == "offline":
+            return _offline_result(dtcs, dtc_codes=dtc_codes, vehicle_str=vehicle_str)
 
         key = self._diagnostic_cache_key(dtc_codes, vehicle_str, snapshot)
         if not bypass_cache and self._is_cache_valid(key):
