@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from datetime import UTC, datetime
 from typing import Any
 
@@ -10,6 +11,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from open_mechanic.db.models import (
+    DiagnosisResult,
     DiagnosticSession,
     DTCRecord,
     SensorReading,
@@ -20,7 +22,7 @@ from open_mechanic.local_store import VehicleProfile
 
 
 class SessionDatabase:
-    """Writes one diagnostic session and its readings and fault codes to SQLite.
+    """Writes one diagnostic session, its readings, fault codes and diagnoses to SQLite.
 
     Recording is skipped when there is no vehicle profile. A database failure
     switches recording off for the rest of the session and keeps the error text
@@ -70,6 +72,8 @@ class SessionDatabase:
                 elif event == "health_snapshot":
                     _add_health_rows(session, session_id, payload.get("sensors", []))
                     _add_dtcs(session, session_id, payload.get("dtcs", []))
+                elif event == "diagnosis":
+                    _add_diagnosis(session, session_id, payload)
         except (SQLAlchemyError, OSError) as exc:
             self._disable(exc)
 
@@ -156,6 +160,18 @@ def _add_health_rows(session: Session, session_id: int, rows: list[dict[str, Any
                     unit=row.get("unit") or None,
                 )
             )
+
+
+def _add_diagnosis(session: Session, session_id: int, payload: dict[str, Any]) -> None:
+    session.add(
+        DiagnosisResult(
+            session_id=session_id,
+            severity=str(payload.get("severity")),
+            summary=str(payload.get("summary")),
+            raw_json=json.dumps(payload, sort_keys=True, default=str),
+            disclaimer=str(payload.get("disclaimer")),
+        )
+    )
 
 
 def _add_dtcs(session: Session, session_id: int, codes: list[dict[str, Any]]) -> None:
