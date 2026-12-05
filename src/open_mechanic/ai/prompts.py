@@ -61,6 +61,13 @@ what is available.
 """
 
 
+def format_mileage(mileage: int | None) -> str:
+    """Format a mileage value for prompts, or "mileage unknown" when it is not set."""
+    if mileage is None:
+        return "mileage unknown"
+    return f"{mileage:,} miles"
+
+
 def format_sensor_snapshot(snapshot: dict[str, Any]) -> str:
     """Format a sensor snapshot dict into a human-readable multi-line string.
 
@@ -127,7 +134,7 @@ def format_diagnostic_prompt(
     vin_line: str = f" | VIN: {vehicle.vin}" if vehicle.vin is not None else ""
     vehicle_line = (
         f"Vehicle: {vehicle.year} {vehicle.make} {vehicle.model}"
-        f" ({vehicle.mileage:,} miles){vin_line}"
+        f" ({format_mileage(vehicle.mileage)}){vin_line}"
     )
 
     if dtcs:

@@ -11,7 +11,11 @@ from typing import Any
 import anthropic
 from dotenv import load_dotenv
 
-from open_mechanic.ai.prompts import DIAGNOSTIC_SYSTEM_PROMPT, format_diagnostic_prompt
+from open_mechanic.ai.prompts import (
+    DIAGNOSTIC_SYSTEM_PROMPT,
+    format_diagnostic_prompt,
+    format_mileage,
+)
 from open_mechanic.db.models import VehicleProfile
 from open_mechanic.dtc import DTCCode
 
@@ -128,7 +132,9 @@ class DiagnosticEngine:
         *,
         bypass_cache: bool = False,
     ) -> DiagnosisResult:
-        vehicle_str = f"{vehicle.year} {vehicle.make} {vehicle.model} ({vehicle.mileage:,} miles)"
+        vehicle_str = (
+            f"{vehicle.year} {vehicle.make} {vehicle.model} ({format_mileage(vehicle.mileage)})"
+        )
         dtc_codes = [dtc.code for dtc in dtcs]
 
         key = self._diagnostic_cache_key(dtc_codes, vehicle_str, snapshot)

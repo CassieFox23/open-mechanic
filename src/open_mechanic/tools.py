@@ -11,12 +11,17 @@ from typing import Any, Protocol
 import obd
 from rich.console import Console, Group
 from rich.live import Live
+from rich.markup import escape
 from rich.panel import Panel
 from rich.prompt import IntPrompt, Prompt
 from rich.table import Table
 from rich.text import Text
+from sqlalchemy import Engine
+from sqlalchemy.exc import SQLAlchemyError
 
 from open_mechanic.connection import OBDConnection, scan_ports
+from open_mechanic.db.models import init_db
+from open_mechanic.db.recorder import SessionDatabase
 from open_mechanic.dtc import DTCReader
 from open_mechanic.local_store import (
     PROFILE_PATH,
@@ -329,7 +334,16 @@ def run_direct_tool(
     protocol = raw_conn.protocol_name() if raw_conn is not None else "unknown"
     console.print(f"[green]Connected[/green] [dim]{protocol} on {connection.get_port()}[/dim]")
 
-    log = SessionLog(tool_name, active_profile)
+    database_engine: Engine | None = None
+    database: SessionDatabase | None = None
+    try:
+        database_engine = init_db()
+    except (SQLAlchemyError, OSError) as exc:
+        console.print(f"[dim]Database unavailable, logging to JSONL only: {escape(str(exc))}[/dim]")
+    else:
+        database = SessionDatabase(database_engine, active_profile, connection.get_port(), protocol)
+
+    log = SessionLog(tool_name, active_profile, database)
     log.write(
         "connection",
         {
@@ -364,9 +378,16 @@ def run_direct_tool(
             console.print(f"[red]Unknown tool:[/red] {tool_name}")
             return 2
     finally:
-        connection.disconnect()
+        try:
+            connection.disconnect()
+        finally:
+            log.close()
+            if database_engine is not None:
+                database_engine.dispose()
 
     console.print(f"[dim]Session log: {log.path}[/dim]")
+    if database_engine is not None:
+        console.print(f"[dim]Database: {escape(str(database_engine.url.database))}[/dim]")
     return 0
 
 

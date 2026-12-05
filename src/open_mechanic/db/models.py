@@ -30,7 +30,7 @@ class VehicleProfile(Base):
     year: Mapped[int]
     make: Mapped[str]
     model: Mapped[str]
-    mileage: Mapped[int]
+    mileage: Mapped[int | None]
     vin: Mapped[str | None]
     created_at: Mapped[datetime] = mapped_column(default=_utcnow)
 
