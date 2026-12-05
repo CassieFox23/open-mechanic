@@ -217,7 +217,7 @@ def test_diagnostic_engine_requires_api_key(monkeypatch: pytest.MonkeyPatch) -> 
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
 
     with pytest.raises(ValueError, match="ANTHROPIC_API_KEY"):
-        DiagnosticEngine()
+        DiagnosticEngine(provider="anthropic")
 
 
 def test_normalize_for_cache_handles_lists_and_sensor_values() -> None:
