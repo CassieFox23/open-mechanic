@@ -1,12 +1,17 @@
 from __future__ import annotations
 
 # pyright: reportMissingTypeStubs=false
+import http.client
 import json
 import logging
+import math
 import os
+import urllib.error
+import urllib.parse
+import urllib.request
 from dataclasses import dataclass, replace
 from datetime import datetime
-from typing import Any, Literal
+from typing import IO, Any, Literal
 
 import anthropic
 from dotenv import load_dotenv
@@ -30,6 +35,25 @@ DISCLAIMER = (
 )
 
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
+LOCAL_MAX_TOKENS = 4096
+
+PROVIDER_ENV = "OPEN_MECHANIC_AI_PROVIDER"
+DEFAULT_PROVIDER = "anthropic"
+VALID_PROVIDERS = ("anthropic", "local")
+DEFAULT_ANTHROPIC_MODEL = "claude-sonnet-5-5"
+DEFAULT_LOCAL_TIMEOUT = 120.0
+
+_UNSUPPORTED_SCHEMA_KEYS = frozenset(
+    {
+        "minimum",
+        "maximum",
+        "exclusiveMinimum",
+        "exclusiveMaximum",
+        "multipleOf",
+        "minLength",
+        "maxLength",
+    }
+)
 
 DiagnosisSeverity = Literal["info", "warning", "critical", "do_not_drive"]
 DiyDifficulty = Literal["easy", "moderate", "hard", "professional_only"]
@@ -75,6 +99,52 @@ class DiagnosisResult:
     vehicle_str: str
     timestamp: datetime
     cached: bool = False
+
+
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(
+        self,
+        req: urllib.request.Request,
+        fp: IO[bytes],
+        code: int,
+        msg: str,
+        headers: http.client.HTTPMessage,
+        newurl: str,
+    ) -> urllib.request.Request | None:
+        return None
+
+
+_LOCAL_OPENER = urllib.request.build_opener(_NoRedirectHandler())
+
+
+def local_response_schema(schema: Any) -> Any:
+    """Return a JSON schema with numeric and length keywords dropped and objects closed."""
+    if isinstance(schema, dict):
+        cleaned = {
+            key: local_response_schema(value)
+            for key, value in schema.items()
+            if key not in _UNSUPPORTED_SCHEMA_KEYS
+        }
+        if cleaned.get("type") == "object":
+            cleaned["additionalProperties"] = False
+        return cleaned
+    if isinstance(schema, list):
+        return [local_response_schema(item) for item in schema]
+    return schema
+
+
+def _local_timeout_from_env() -> float:
+    raw = (os.getenv("OPEN_MECHANIC_LOCAL_TIMEOUT") or "").strip()
+    if not raw:
+        return DEFAULT_LOCAL_TIMEOUT
+    try:
+        timeout = float(raw)
+    except ValueError:
+        timeout = 0.0
+    if not math.isfinite(timeout) or timeout <= 0:
+        msg = f"OPEN_MECHANIC_LOCAL_TIMEOUT must be a positive number of seconds, got {raw!r}"
+        raise ValueError(msg)
+    return timeout
 
 
 def _fallback_result(*, dtc_codes: list[str], vehicle_str: str) -> DiagnosisResult:
@@ -128,19 +198,141 @@ class DiagnosticEngine:
         self,
         api_key: str | None = None,
         model: str | None = None,
+        provider: str | None = None,
     ) -> None:
+        resolved_provider = (
+            (provider or os.getenv(PROVIDER_ENV) or DEFAULT_PROVIDER).strip().lower()
+        )
+        if resolved_provider not in VALID_PROVIDERS:
+            msg = (
+                f"Unknown AI provider {resolved_provider!r}; "
+                f"valid values are: {', '.join(VALID_PROVIDERS)}"
+            )
+            raise ValueError(msg)
+
+        self._provider: str = resolved_provider
+        self._client: anthropic.Anthropic | None = None
+        self._local_url: str = ""
+        self._local_api_key: str | None = None
+        self._local_timeout: float = DEFAULT_LOCAL_TIMEOUT
+        self._cache: dict[str, tuple[DiagnosisResult, datetime]] = {}
+        self._cache_ttl: float = 86400.0
+
+        if resolved_provider == "local":
+            self._model: str = self._configure_local(model)
+        else:
+            self._model = self._configure_anthropic(api_key, model)
+
+    def _configure_anthropic(self, api_key: str | None, model: str | None) -> str:
         resolved_api_key = api_key or os.getenv("ANTHROPIC_API_KEY")
         if resolved_api_key is None:
             msg = "ANTHROPIC_API_KEY is required to initialize DiagnosticEngine"
             raise ValueError(msg)
 
-        self._model: str = model or os.getenv("ANTHROPIC_MODEL") or "claude-sonnet-5-5"
-        self._client: anthropic.Anthropic = anthropic.Anthropic(api_key=resolved_api_key)
-        self._cache: dict[str, tuple[DiagnosisResult, datetime]] = {}
-        self._cache_ttl: float = 86400.0
+        self._client = anthropic.Anthropic(api_key=resolved_api_key)
+        return model or os.getenv("ANTHROPIC_MODEL") or DEFAULT_ANTHROPIC_MODEL
+
+    def _configure_local(self, model: str | None) -> str:
+        url = (os.getenv("OPEN_MECHANIC_LOCAL_URL") or "").strip().rstrip("/")
+        if not url:
+            msg = (
+                "OPEN_MECHANIC_LOCAL_URL must be set to the local server's OpenAI-compatible "
+                "base URL, for example http://127.0.0.1:8080/v1"
+            )
+            raise ValueError(msg)
+        if not url.lower().startswith(("http://", "https://")):
+            msg = f"OPEN_MECHANIC_LOCAL_URL must start with http:// or https://, got {url!r}"
+            raise ValueError(msg)
+        parts = urllib.parse.urlsplit(url)
+        if parts.username is not None or parts.password is not None:
+            msg = (
+                "OPEN_MECHANIC_LOCAL_URL must not contain a user name or password; "
+                "put the key in OPEN_MECHANIC_LOCAL_API_KEY instead"
+            )
+            raise ValueError(msg)
+
+        resolved_model = (model or os.getenv("OPEN_MECHANIC_LOCAL_MODEL") or "").strip()
+        if not resolved_model:
+            msg = "OPEN_MECHANIC_LOCAL_MODEL must be set to the model name the local server expects"
+            raise ValueError(msg)
+
+        self._local_url = url
+        self._local_api_key = os.getenv("OPEN_MECHANIC_LOCAL_API_KEY") or None
+        self._local_timeout = _local_timeout_from_env()
+        return resolved_model
+
+    @property
+    def destination(self) -> str:
+        """Short label for where diagnosis requests are sent."""
+        if self._provider == "local":
+            return f"local server {self._local_url} ({self._model})"
+        return f"Anthropic ({self._model})"
 
     def _cache_key(self, dtc_codes: list[str], vehicle_str: str) -> str:
-        return f"{vehicle_str}|{','.join(sorted(dtc_codes))}"
+        return f"{self._provider}|{self._model}|{vehicle_str}|{','.join(sorted(dtc_codes))}"
+
+    def _request(self, user_message: str) -> DiagnosisAIOutput:
+        if self._provider == "local":
+            return self._request_local(user_message)
+        return self._request_anthropic(user_message)
+
+    def _request_anthropic(self, user_message: str) -> DiagnosisAIOutput:
+        assert self._client is not None
+        response = self._client.beta.messages.parse(
+            model=self._model,
+            max_tokens=4096,
+            system=DIAGNOSTIC_SYSTEM_PROMPT,
+            messages=[{"role": "user", "content": user_message}],
+            output_format=DiagnosisAIOutput,
+            betas=[FALLBACK_BETA],
+            fallbacks="default",
+        )
+        parsed = response.parsed_output
+        if parsed is None:
+            raise ValueError("Claude structured output was empty")
+        return parsed
+
+    def _request_local(self, user_message: str) -> DiagnosisAIOutput:
+        endpoint = f"{self._local_url}/chat/completions"
+        headers = {"Content-Type": "application/json"}
+        if self._local_api_key:
+            headers["Authorization"] = f"Bearer {self._local_api_key}"
+        body = {
+            "model": self._model,
+            "max_tokens": LOCAL_MAX_TOKENS,
+            "messages": [
+                {"role": "system", "content": DIAGNOSTIC_SYSTEM_PROMPT},
+                {"role": "user", "content": user_message},
+            ],
+            "response_format": {
+                "type": "json_schema",
+                "json_schema": {
+                    "name": "diagnosis",
+                    "strict": True,
+                    "schema": local_response_schema(DiagnosisAIOutput.model_json_schema()),
+                },
+            },
+        }
+        request = urllib.request.Request(
+            endpoint,
+            data=json.dumps(body).encode("utf-8"),
+            headers=headers,
+            method="POST",
+        )
+        try:
+            with _LOCAL_OPENER.open(request, timeout=self._local_timeout) as response:
+                raw = response.read()
+        except (OSError, ValueError, http.client.HTTPException) as exc:
+            logger.error("Local AI server error during diagnostic call: %s", exc)
+            raise DiagnosticError(f"Could not get a reply from {endpoint}: {exc}") from exc
+
+        try:
+            content = json.loads(raw)["choices"][0]["message"]["content"]
+        except (json.JSONDecodeError, KeyError, IndexError, TypeError) as exc:
+            raise ValueError(f"Unexpected reply from local server: {exc!r}") from exc
+        if not isinstance(content, str):
+            raise ValueError("Local server reply content was not text")
+        return DiagnosisAIOutput.model_validate_json(content)
 
     def _diagnostic_cache_key(
         self,
@@ -178,28 +370,16 @@ class DiagnosticEngine:
         user_message = format_diagnostic_prompt(vehicle, dtcs, snapshot)
 
         try:
-            response = self._client.beta.messages.parse(
-                model=self._model,
-                max_tokens=4096,
-                system=DIAGNOSTIC_SYSTEM_PROMPT,
-                messages=[{"role": "user", "content": user_message}],
-                output_format=DiagnosisAIOutput,
-                betas=[FALLBACK_BETA],
-                fallbacks="default",
-            )
-            parsed = response.parsed_output
-            if parsed is None:
-                raise ValueError("Claude structured output was empty")
-
+            output = self._request(user_message)
             result = _result_from_ai_output(
-                parsed,
+                output,
                 dtc_codes=dtc_codes,
                 vehicle_str=vehicle_str,
             )
             self._cache[key] = (result, datetime.now())
             return result
         except (ValidationError, ValueError) as exc:
-            logger.error("Failed to parse Claude structured diagnosis: %s", exc)
+            logger.error("Failed to parse structured diagnosis: %s", exc)
             fallback_result = _fallback_result(dtc_codes=dtc_codes, vehicle_str=vehicle_str)
             return fallback_result
         except anthropic.APIError as exc:
