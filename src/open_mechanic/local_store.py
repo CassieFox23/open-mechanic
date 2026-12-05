@@ -4,7 +4,7 @@ import json
 from dataclasses import asdict, dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
 LOCAL_DATA_DIR = Path("local_data")
 PROFILE_PATH = LOCAL_DATA_DIR / "vehicle_profile.json"
@@ -60,9 +60,23 @@ def save_vehicle_profile(profile: VehicleProfile) -> None:
     )
 
 
+class SessionRecorder(Protocol):
+    def record(self, event: str, payload: dict[str, Any]) -> None: ...
+
+    def close(self) -> None: ...
+
+    def pop_error(self) -> str | None: ...
+
+
 class SessionLog:
-    def __init__(self, tool_name: str, profile: VehicleProfile | None) -> None:
+    def __init__(
+        self,
+        tool_name: str,
+        profile: VehicleProfile | None,
+        database: SessionRecorder | None = None,
+    ) -> None:
         ensure_local_dirs()
+        self._database = database
         timestamp = datetime.now().strftime("%Y%m%d-%H%M%S")
         safe_tool = "".join(ch if ch.isalnum() or ch in "-_" else "-" for ch in tool_name)
         self.path = SESSIONS_DIR / f"{timestamp}-{safe_tool}.jsonl"
@@ -75,6 +89,22 @@ class SessionLog:
         )
 
     def write(self, event: str, payload: dict[str, Any]) -> None:
+        self._append(event, payload)
+        if self._database is not None:
+            self._database.record(event, payload)
+            self._report_database_error(self._database)
+
+    def close(self) -> None:
+        if self._database is not None:
+            self._database.close()
+            self._report_database_error(self._database)
+
+    def _report_database_error(self, database: SessionRecorder) -> None:
+        error = database.pop_error()
+        if error is not None:
+            self._append("database_error", {"error": error})
+
+    def _append(self, event: str, payload: dict[str, Any]) -> None:
         row = {
             "timestamp": datetime.now().isoformat(timespec="seconds"),
             "event": event,

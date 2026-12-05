@@ -4,15 +4,24 @@ import argparse
 from dataclasses import dataclass
 from datetime import datetime
 from io import StringIO
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 from rich.console import Console
+from sqlalchemy.exc import SQLAlchemyError
 
 from open_mechanic import tools
+from open_mechanic.db.models import Base, DiagnosticSession, DTCRecord, get_session, init_db
+from open_mechanic.db.models import VehicleProfile as VehicleRow
 from open_mechanic.dtc import DTCCode
 from open_mechanic.local_store import VehicleProfile
 from open_mechanic.reader import SensorValue
+
+
+@pytest.fixture(autouse=True)
+def _isolated_database(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DB_PATH", str(tmp_path / "sessions.db"))
 
 
 @dataclass
@@ -346,12 +355,22 @@ class _FakeToolConnection:
 
 
 class _FakeSessionLog:
-    def __init__(self, tool_name: str, profile: VehicleProfile | None) -> None:
+    def __init__(
+        self,
+        tool_name: str,
+        profile: VehicleProfile | None,
+        database: object | None = None,
+    ) -> None:
         self.path = "session.jsonl"
+        self.database = database
+        self.closed = False
         self.rows: list[tuple[str, dict[str, object]]] = []
 
     def write(self, event: str, payload: dict[str, object]) -> None:
         self.rows.append((event, payload))
+
+    def close(self) -> None:
+        self.closed = True
 
 
 @pytest.mark.parametrize(
@@ -709,3 +728,130 @@ def test_header_includes_profile_and_ports(monkeypatch: pytest.MonkeyPatch) -> N
 
     assert "2018 Ford F-150" in str(panel.renderable)
     assert "/dev/test" in str(panel.renderable)
+
+
+def _fake_dtc_tool(console: Console, connection: object, log: tools.SessionLog) -> None:
+    log.write(
+        "dtcs",
+        {
+            "codes": [
+                {
+                    "code": "P0420",
+                    "description": "Catalyst",
+                    "status": "confirmed",
+                    "severity": "warning",
+                    "category": "emissions",
+                }
+            ]
+        },
+    )
+
+
+def _wire_direct_tool(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> argparse.Namespace:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(
+        tools, "load_vehicle_profile", lambda: VehicleProfile(2018, "Ford", "F-150", 85000)
+    )
+    monkeypatch.setattr(tools, "OBDConnection", lambda **kwargs: _FakeToolConnection(True))
+    monkeypatch.setattr(tools, "scan_ports", lambda: [])
+    monkeypatch.setattr(tools, "show_dtcs", _fake_dtc_tool)
+    return argparse.Namespace(port=None, protocol=None, baudrate=115200, timeout=1)
+
+
+def test_run_direct_tool_records_session_in_database(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    args = _wire_direct_tool(monkeypatch, tmp_path)
+    console = Console(record=True, width=300)
+
+    assert tools.run_direct_tool("dtcs", args, console) == 0
+
+    db_path = tmp_path / "sessions.db"
+    output = console.export_text()
+    assert f"Database: {db_path}" in output
+    assert "Session log:" in output
+    engine = init_db(str(db_path))
+    try:
+        with get_session(engine) as session:
+            vehicle = session.query(VehicleRow).one()
+            diagnostic = session.query(DiagnosticSession).one()
+            dtc = session.query(DTCRecord).one()
+            assert (vehicle.make, vehicle.mileage) == ("Ford", 85000)
+            assert diagnostic.port_used == "/dev/test"
+            assert diagnostic.protocol == "CAN"
+            assert diagnostic.ended_at is not None
+            assert dtc.code == "P0420"
+    finally:
+        engine.dispose()
+
+
+@pytest.mark.parametrize(
+    "error",
+    [OSError("cannot create [dir]"), SQLAlchemyError("bad [sql]")],
+)
+def test_run_direct_tool_continues_when_database_unavailable(
+    error: Exception, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    args = _wire_direct_tool(monkeypatch, tmp_path)
+    console = Console(record=True, width=300)
+
+    def failing_init_db() -> object:
+        raise error
+
+    monkeypatch.setattr(tools, "init_db", failing_init_db)
+
+    assert tools.run_direct_tool("dtcs", args, console) == 0
+
+    output = console.export_text()
+    assert "Database unavailable, logging to JSONL only" in output
+    assert str(error) in output
+    assert "Database:" not in output
+    assert "Session log:" in output
+    log_files = list((tmp_path / "local_data" / "sessions").glob("*.jsonl"))
+    assert len(log_files) == 1
+    assert "database_error" not in log_files[0].read_text(encoding="utf-8")
+
+
+def test_run_direct_tool_logs_database_error_and_keeps_scanning(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    args = _wire_direct_tool(monkeypatch, tmp_path)
+    console = Console(record=True, width=300)
+    real_init_db = tools.init_db
+
+    def init_db_without_tables() -> object:
+        engine = real_init_db()
+        Base.metadata.drop_all(engine)
+        return engine
+
+    monkeypatch.setattr(tools, "init_db", init_db_without_tables)
+
+    assert tools.run_direct_tool("dtcs", args, console) == 0
+
+    log_files = list((tmp_path / "local_data" / "sessions").glob("*.jsonl"))
+    assert len(log_files) == 1
+    text = log_files[0].read_text(encoding="utf-8")
+    assert text.count("database_error") == 1
+    assert '"event": "dtcs"' in text
+
+
+def test_run_direct_tool_closes_log_and_passes_recorder(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    args = _wire_direct_tool(monkeypatch, tmp_path)
+    logs: list[_FakeSessionLog] = []
+
+    def make_log(
+        tool_name: str, profile: VehicleProfile | None, database: object | None = None
+    ) -> _FakeSessionLog:
+        log = _FakeSessionLog(tool_name, profile, database)
+        logs.append(log)
+        return log
+
+    monkeypatch.setattr(tools, "SessionLog", make_log)
+
+    assert tools.run_direct_tool("dtcs", args, Console(record=True)) == 0
+
+    assert len(logs) == 1
+    assert isinstance(logs[0].database, tools.SessionDatabase)
+    assert logs[0].closed is True

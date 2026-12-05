@@ -226,3 +226,16 @@ class SimpleSensor:
     value: object
     unit: str | None
     supported: bool
+
+
+def test_diagnose_handles_unknown_mileage() -> None:
+    engine, fake_client = _engine_with_responses([_diagnosis_json("first")])
+    vehicle = VehicleProfile(year=2018, make="Ford", model="F-150", mileage=None, vin=None)
+
+    result = engine.diagnose(vehicle, _dtcs(), {})
+
+    assert result.vehicle_str == "2018 Ford F-150 (mileage unknown)"
+    assert (
+        "Vehicle: 2018 Ford F-150 (mileage unknown)"
+        in (fake_client.messages.calls[0]["messages"][0]["content"])
+    )

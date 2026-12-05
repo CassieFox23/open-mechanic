@@ -43,3 +43,17 @@ def test_get_session_rolls_back_on_error(tmp_path: Path) -> None:
 
     with get_session(engine) as session:
         assert session.query(VehicleProfile).count() == 0
+
+
+def test_vehicle_profile_allows_unknown_mileage(tmp_path: Path) -> None:
+    engine = init_db(str(tmp_path / "sessions.db"))
+    try:
+        with get_session(engine) as session:
+            session.add(
+                VehicleProfile(year=2018, make="Ford", model="F-150", mileage=None, vin=None)
+            )
+
+        with get_session(engine) as session:
+            assert session.query(VehicleProfile).one().mileage is None
+    finally:
+        engine.dispose()

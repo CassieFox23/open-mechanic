@@ -3,7 +3,11 @@ from __future__ import annotations
 # pyright: reportMissingTypeStubs=false
 from datetime import datetime
 
-from open_mechanic.ai.prompts import format_diagnostic_prompt, format_sensor_snapshot
+from open_mechanic.ai.prompts import (
+    format_diagnostic_prompt,
+    format_mileage,
+    format_sensor_snapshot,
+)
 from open_mechanic.db.models import VehicleProfile
 from open_mechanic.dtc import DTCCode
 from open_mechanic.reader import SensorValue
@@ -91,3 +95,17 @@ def test_format_diagnostic_prompt_handles_no_dtcs_and_no_vin() -> None:
     assert "VIN" not in prompt
     assert "Fault Codes: None" in prompt
     assert "  (no sensor data available)" in prompt
+
+
+def test_format_mileage_handles_known_and_unknown_values() -> None:
+    assert format_mileage(85000) == "85,000 miles"
+    assert format_mileage(0) == "0 miles"
+    assert format_mileage(None) == "mileage unknown"
+
+
+def test_format_diagnostic_prompt_handles_unknown_mileage() -> None:
+    vehicle = VehicleProfile(year=2018, make="Ford", model="F-150", mileage=None, vin=None)
+
+    prompt = format_diagnostic_prompt(vehicle, [], {})
+
+    assert prompt.startswith("Vehicle: 2018 Ford F-150 (mileage unknown)\n")
