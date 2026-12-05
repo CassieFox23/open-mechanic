@@ -5,12 +5,16 @@ from __future__ import annotations
 import os
 from collections.abc import Generator
 from contextlib import contextmanager
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 
 from dotenv import load_dotenv
 from sqlalchemy import Engine, ForeignKey, create_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column
+
+
+def _utcnow() -> datetime:
+    return datetime.now(UTC).replace(tzinfo=None)
 
 
 class Base(DeclarativeBase):
@@ -28,7 +32,7 @@ class VehicleProfile(Base):
     model: Mapped[str]
     mileage: Mapped[int]
     vin: Mapped[str | None]
-    created_at: Mapped[datetime] = mapped_column(default=datetime.utcnow)
+    created_at: Mapped[datetime] = mapped_column(default=_utcnow)
 
 
 class DiagnosticSession(Base):
@@ -38,7 +42,7 @@ class DiagnosticSession(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
     vehicle_id: Mapped[int] = mapped_column(ForeignKey("vehicle_profiles.id"))
-    started_at: Mapped[datetime] = mapped_column(default=datetime.utcnow)
+    started_at: Mapped[datetime] = mapped_column(default=_utcnow)
     ended_at: Mapped[datetime | None]
     port_used: Mapped[str]
     protocol: Mapped[str | None]
@@ -51,7 +55,7 @@ class SensorReading(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
     session_id: Mapped[int] = mapped_column(ForeignKey("diagnostic_sessions.id"))
-    timestamp: Mapped[datetime] = mapped_column(default=datetime.utcnow)
+    timestamp: Mapped[datetime] = mapped_column(default=_utcnow)
     sensor_name: Mapped[str]
     value: Mapped[str]  # stored as string to accommodate all OBD-II value types
     unit: Mapped[str | None]
@@ -64,7 +68,7 @@ class DTCRecord(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
     session_id: Mapped[int] = mapped_column(ForeignKey("diagnostic_sessions.id"))
-    timestamp: Mapped[datetime] = mapped_column(default=datetime.utcnow)
+    timestamp: Mapped[datetime] = mapped_column(default=_utcnow)
     code: Mapped[str]
     description: Mapped[str | None]
     status: Mapped[str]  # "pending" or "confirmed"
@@ -79,7 +83,7 @@ class DiagnosisResult(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
     session_id: Mapped[int] = mapped_column(ForeignKey("diagnostic_sessions.id"))
-    timestamp: Mapped[datetime] = mapped_column(default=datetime.utcnow)
+    timestamp: Mapped[datetime] = mapped_column(default=_utcnow)
     severity: Mapped[str]
     summary: Mapped[str]
     raw_json: Mapped[str]  # full Claude JSON response as text
