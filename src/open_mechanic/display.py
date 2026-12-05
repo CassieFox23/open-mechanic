@@ -76,7 +76,8 @@ def render_diagnosis(console: Console, result: DiagnosisResult, vehicle_label: s
     high = result.estimated_cost_usd.get("high", 0)
     diy_label = "Yes" if result.diy_feasible else "No"
 
-    details.add_row("Estimated Cost", f"${low:,} – ${high:,}")
+    cost_text = "unknown" if low == 0 and high == 0 else f"${low:,} – ${high:,}"
+    details.add_row("Estimated Cost", cost_text)
     details.add_row("DIY Feasible", f"{diy_label}  [dim]({escape(result.diy_difficulty)})[/dim]")
     details.add_row("Urgency", escape(result.urgency.capitalize()))
 

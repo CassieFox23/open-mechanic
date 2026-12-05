@@ -975,6 +975,9 @@ def _fake_diagnosis_tools(monkeypatch: pytest.MonkeyPatch, confirm: bool = True)
     }
 
     class FakeEngine:
+        destination = "Anthropic (claude-test)"
+        sends_data = True
+
         def diagnose(
             self,
             vehicle: VehicleRow,
@@ -1043,7 +1046,7 @@ def test_show_diagnosis_declined_sends_nothing(monkeypatch: pytest.MonkeyPatch) 
     assert "Fault codes: 1 (P0420)" in output
     assert "Supported sensors: 1" in output
     assert "Not sent." in output
-    assert fakes.confirm_prompts == ["Send these to Anthropic for an AI diagnosis?"]
+    assert fakes.confirm_prompts == ["Send these to Anthropic (claude-test) for an AI diagnosis?"]
     assert fakes.engine_calls == []
     assert log.rows == []
 
@@ -1103,6 +1106,7 @@ def test_show_diagnosis_yes_skips_confirm(
 
 def test_show_diagnosis_reports_missing_api_key(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.setenv("OPEN_MECHANIC_AI_PROVIDER", "anthropic")
     monkeypatch.setattr(tools, "DTCReader", lambda c: SimpleNamespace(get_dtcs=lambda: []))
     monkeypatch.setattr(tools, "SensorPoller", lambda c: SimpleNamespace(get_snapshot=dict))
     console = Console(record=True, width=200)
@@ -1111,8 +1115,32 @@ def test_show_diagnosis_reports_missing_api_key(monkeypatch: pytest.MonkeyPatch)
 
     tools.show_diagnosis(console, object(), log, profile, argparse.Namespace(yes=True))  # type: ignore[arg-type]
 
-    assert "Set ANTHROPIC_API_KEY in .env" in console.export_text()
+    assert "AI diagnosis isn't set up: ANTHROPIC_API_KEY is required" in console.export_text()
     assert log.rows == []
+
+
+def test_show_diagnosis_offline_asks_nothing_and_sends_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    dtc = DTCCode("P0420", "Catalyst", "confirmed", "warning", "emissions")
+    monkeypatch.setattr(tools, "DTCReader", lambda c: SimpleNamespace(get_dtcs=lambda: [dtc]))
+    monkeypatch.setattr(tools, "SensorPoller", lambda c: SimpleNamespace(get_snapshot=dict))
+
+    def no_confirm(prompt: str, **kwargs: object) -> bool:
+        raise AssertionError("offline diagnosis must not ask to send data")
+
+    monkeypatch.setattr(tools.Confirm, "ask", no_confirm)
+    console = Console(record=True, width=200)
+    log = _FakeSessionLog("diagnose", None)
+    profile = VehicleProfile(2018, "Ford", "F-150", 85000)
+
+    tools.show_diagnosis(console, object(), log, profile, argparse.Namespace())  # type: ignore[arg-type]
+
+    output = console.export_text()
+    assert "Diagnosis by offline rules on this machine (no AI)" in output
+    assert "no AI was used" in output
+    assert [event for event, _ in log.rows] == ["diagnosis"]
 
 
 def test_show_diagnosis_prints_engine_error_escaped(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1140,7 +1168,7 @@ def test_run_direct_tool_diagnose_logs_to_jsonl_and_database(
 
     assert tools.run_direct_tool("diagnose", args, console) == 0
 
-    assert fakes.confirm_prompts == ["Send these to Anthropic for an AI diagnosis?"]
+    assert fakes.confirm_prompts == ["Send these to Anthropic (claude-test) for an AI diagnosis?"]
     assert fakes.engine_calls[0]["vehicle"] == (2018, "Ford", "F-150", mileage, None)
     output = console.export_text()
     assert f"Diagnosis: 2018 Ford F-150 ({label})" in output

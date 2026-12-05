@@ -659,8 +659,8 @@ def show_diagnosis(
 
     try:
         engine = DiagnosticEngine()
-    except ValueError:
-        console.print("[yellow]Set ANTHROPIC_API_KEY in .env to use AI diagnosis.[/yellow]")
+    except ValueError as exc:
+        console.print(f"[yellow]AI diagnosis isn't set up: {escape(str(exc))}[/yellow]")
         return
 
     dtcs = DTCReader(connection).get_dtcs()
@@ -669,11 +669,18 @@ def show_diagnosis(
     vehicle_label = f"{profile.label} ({format_mileage(profile.mileage)})"
     codes_text = ", ".join(dtc.code for dtc in dtcs) or "none"
 
-    console.print("[bold]Data to send for AI diagnosis[/bold]")
+    if engine.sends_data:
+        console.print(f"[bold]Data to send to {escape(engine.destination)}[/bold]")
+    else:
+        console.print(f"[bold]Diagnosis by {escape(engine.destination)}[/bold]")
     console.print(f"  Vehicle: {escape(vehicle_label)}")
     console.print(f"  Fault codes: {len(dtcs)} ({escape(codes_text)})")
     console.print(f"  Supported sensors: {supported_sensors}")
-    if not getattr(args, "yes", False) and not _confirm_send(console):
+    if (
+        engine.sends_data
+        and not getattr(args, "yes", False)
+        and not _confirm_send(console, engine.destination)
+    ):
         console.print("[dim]Not sent.[/dim]")
         return
 
@@ -685,7 +692,7 @@ def show_diagnosis(
         vin=None,
     )
     try:
-        with console.status("Analyzing with AI..."):
+        with console.status("Diagnosing..."):
             result = engine.diagnose(vehicle, dtcs, snapshot)
     except DiagnosticError as exc:
         console.print(f"[bold red]AI diagnosis failed:[/bold red] {escape(str(exc))}")
@@ -697,10 +704,10 @@ def show_diagnosis(
     log.write("diagnosis", payload)
 
 
-def _confirm_send(console: Console) -> bool:
+def _confirm_send(console: Console, destination: str) -> bool:
     try:
         return Confirm.ask(
-            "Send these to Anthropic for an AI diagnosis?", default=False, console=console
+            f"Send these to {destination} for an AI diagnosis?", default=False, console=console
         )
     except (EOFError, KeyboardInterrupt):
         return False

@@ -126,3 +126,14 @@ def test_render_diagnosis_prints_model_text_without_markup() -> None:
     assert "Check [bold]wiring" in output
     assert "([x])" in output
     assert "[y]" in output
+
+
+def test_render_diagnosis_shows_unknown_cost_when_both_ends_are_zero() -> None:
+    console = Console(record=True, width=300)
+
+    render_diagnosis(console, _result(estimated_cost_usd={"low": 0, "high": 0}), "2018 Ford F-150")
+
+    output = console.export_text()
+    assert "Estimated Cost" in output
+    assert "unknown" in output
+    assert "$0" not in output
