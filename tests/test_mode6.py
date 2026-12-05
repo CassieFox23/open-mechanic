@@ -255,3 +255,15 @@ def test_private_helpers_cover_category_and_conversion_branches(monkeypatch: Any
     assert mode6._coerce_float(True) is None
     assert mode6._coerce_float(object()) is None
     assert mode6._status_from_passed(False) == "failed"
+
+
+def test_pending_misfire_dtc_is_not_reported_as_confirmed() -> None:
+    dtcs = [DTCCode("P0301", "Cylinder 1 misfire", "pending", "warning", "engine")]
+
+    summary = diagnose_misfires([_result(False)], dtcs, {})
+
+    assert summary.status == "pending_misfire"
+    assert "has not confirmed" in summary.summary
+    assert [finding.severity for finding in summary.findings if finding.source == "dtc"] == [
+        "warning"
+    ]

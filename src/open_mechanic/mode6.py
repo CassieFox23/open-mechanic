@@ -346,15 +346,22 @@ def _summarize_misfires(
     misfire_results: list[Mode6TestResult],
     findings: list[MisfireFinding],
 ) -> MisfireSummary:
-    has_dtc = any(finding.source == "dtc" for finding in findings)
+    dtc_findings = [finding for finding in findings if finding.source == "dtc"]
+    has_confirmed_dtc = any(finding.severity == "critical" for finding in dtc_findings)
     has_mode6_failure = any(finding.source == "mode6" for finding in findings)
     reported_tests = [result for result in misfire_results if result.test_name != "No test result"]
     has_unavailable_result = any(
         result.test_name == "No test result" or result.passed is None for result in misfire_results
     )
-    if has_dtc:
+    if has_confirmed_dtc:
         status = "confirmed_misfire"
         summary = "Misfire DTCs are present; prioritize ignition, fuel, and compression checks."
+    elif dtc_findings:
+        status = "pending_misfire"
+        summary = (
+            "A pending misfire DTC is stored but has not confirmed; check ignition, fuel, "
+            "and compression, and rescan after a drive."
+        )
     elif has_mode6_failure:
         status = "possible_misfire"
         summary = "Mode 6 misfire monitor failures were reported before a confirmed DTC."
