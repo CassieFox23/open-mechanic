@@ -22,7 +22,7 @@ Hardware calls use `OPEN_MECHANIC_API_OBD_TIMEOUT=3.0` and `OPEN_MECHANIC_API_OB
 | `GET` | `/api/live` | One-shot live sensor snapshot. |
 | `GET` | `/api/dtc` | Current fault codes. |
 | `GET` | `/api/snapshot` | Combined connection, sensor, and DTC snapshot. |
-| `POST` | `/api/diagnose` | AI diagnosis using the current snapshot and submitted vehicle details. |
+| `POST` | `/api/diagnose` | Diagnosis using the current snapshot and submitted vehicle details, from the configured provider (see `docs/AI_PROVIDERS.md`); offline rules when no provider and no key are set. |
 
 ## Response Shapes
 
