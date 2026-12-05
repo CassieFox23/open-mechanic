@@ -215,7 +215,7 @@ All configured in `.env` (copy from `.env.example`):
 
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
-| `ANTHROPIC_API_KEY` | Yes | — | Claude API key |
+| `ANTHROPIC_API_KEY` | For `anthropic` | — | Claude API key; with no key and no provider set, diagnosis uses offline rules |
 | `ANTHROPIC_MODEL` | No | `claude-sonnet-5-5` | Claude model to use |
 | `OBD_PORT` | No | platform default | Override OBD port (e.g. `COM3`, `/dev/ttyUSB0`) |
 | `OBD_BAUDRATE` | No | auto | Serial baudrate |
