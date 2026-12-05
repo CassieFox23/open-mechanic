@@ -128,6 +128,7 @@ Output: DiagnosisResult dataclass
 | `src/open_mechanic/connection.py` | OBD connection management, port auto-detection, reconnect logic |
 | `src/open_mechanic/reader.py` | Live sensor polling, `SensorPoller` class, `get_snapshot()` |
 | `src/open_mechanic/dtc.py` | DTC reading, decoding from `data/dtc_codes.json`, clear gate |
+| `src/open_mechanic/mode6.py` | Read-only OBD-II Mode 6 monitor results and the misfire summary (from Josh Archer's PR #2) |
 | `src/open_mechanic/db/models.py` | SQLAlchemy models, `init_db()`, `get_session()` |
 | `src/open_mechanic/db/recorder.py` | `SessionDatabase`: writes each CLI session's readings, DTCs and diagnoses to SQLite; a database error never stops a scan |
 | `src/open_mechanic/display.py` | Severity colours and the diagnosis panel, shared by the CLI and `scripts/diagnose.py` |
