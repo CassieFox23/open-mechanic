@@ -16,6 +16,7 @@ from open_mechanic.ai.diagnose import (
 )
 from open_mechanic.db.models import VehicleProfile
 from open_mechanic.dtc import DTCCode
+from open_mechanic.mode6 import MisfireSummary, Mode6TestResult
 
 
 @dataclass
@@ -103,6 +104,82 @@ def test_diagnose_cache_key_changes_when_sensor_snapshot_changes() -> None:
     assert second.summary == "second"
     assert second.cached is False
     assert len(fake_client.beta.messages.calls) == 2
+
+
+def test_diagnose_cache_key_changes_when_mode6_context_changes() -> None:
+    engine, fake_client = _engine_with_responses(
+        [_diagnosis_output("first"), _diagnosis_output("second")]
+    )
+    first_mode6 = [
+        Mode6TestResult(
+            monitor="MONITOR_MISFIRE_CYLINDER_1",
+            monitor_description="Misfire Cylinder 1 Data",
+            category="misfire",
+            test_id=1,
+            test_name="Misfire counts",
+            description="Misfire counts",
+            value="1",
+            minimum="0",
+            maximum="5",
+            unit="count",
+            passed=True,
+            status="passed",
+        )
+    ]
+    second_mode6 = [
+        Mode6TestResult(
+            monitor="MONITOR_MISFIRE_CYLINDER_1",
+            monitor_description="Misfire Cylinder 1 Data",
+            category="misfire",
+            test_id=1,
+            test_name="Misfire counts",
+            description="Misfire counts",
+            value="10",
+            minimum="0",
+            maximum="5",
+            unit="count",
+            passed=False,
+            status="failed",
+        )
+    ]
+
+    first = engine.diagnose(_vehicle(), _dtcs(), {}, mode6_results=first_mode6)
+    second = engine.diagnose(
+        _vehicle(),
+        _dtcs(),
+        {},
+        mode6_results=second_mode6,
+        misfire_summary=MisfireSummary(
+            supported=True,
+            status="possible_misfire",
+            summary="Mode 6 misfire monitor failures were reported.",
+            findings=[],
+        ),
+    )
+
+    assert first.summary == "first"
+    assert second.summary == "second"
+    calls = fake_client.beta.messages.calls
+    assert len(calls) == 2
+    user_message = calls[1]["messages"][0]["content"]
+    assert "Mode 6 Monitor Data:\n  - MONITOR_MISFIRE_CYLINDER_1" in user_message
+    assert "Misfire Indicators:\n  Status: possible_misfire" in user_message
+
+
+def test_diagnose_offline_ignores_mode6_data() -> None:
+    engine = DiagnosticEngine(provider="offline")
+
+    result = engine.diagnose(
+        _vehicle(),
+        _dtcs(),
+        {},
+        mode6_results=[],
+        misfire_summary=MisfireSummary(
+            supported=True, status="no_misfire_detected", summary="clean", findings=[]
+        ),
+    )
+
+    assert result.dtc_codes == ["P0420"]
 
 
 def test_diagnose_reuses_cache_for_same_complete_input() -> None:
@@ -222,9 +299,21 @@ def test_diagnostic_engine_requires_api_key(monkeypatch: pytest.MonkeyPatch) -> 
 
 def test_normalize_for_cache_handles_lists_and_sensor_values() -> None:
     sensor = SimpleSensor(value=750, unit="rpm", supported=True)
+    misfire = MisfireSummary(
+        supported=True,
+        status="no_misfire_detected",
+        summary="clean",
+        findings=[],
+    )
 
-    assert diagnose._normalize_for_cache({"items": [sensor]}) == {
-        "items": [{"supported": True, "value": "750", "unit": "rpm"}]
+    assert diagnose._normalize_for_cache({"items": [sensor], "misfire": misfire}) == {
+        "items": [{"supported": True, "value": "750", "unit": "rpm"}],
+        "misfire": {
+            "supported": True,
+            "status": "no_misfire_detected",
+            "summary": "clean",
+            "findings": [],
+        },
     }
 
 
