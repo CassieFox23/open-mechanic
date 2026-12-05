@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 from datetime import datetime
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -9,7 +10,13 @@ from rich.console import Console
 from rich.panel import Panel
 
 from open_mechanic.ai.diagnose import DISCLAIMER, DiagnosisResult
-from open_mechanic.display import SEVERITY_STYLES, render_diagnosis, severity_style
+from open_mechanic.display import (
+    SEVERITY_STYLES,
+    diagnosis_markdown,
+    render_diagnosis,
+    save_diagnosis_markdown,
+    severity_style,
+)
 
 
 def _result(**overrides: Any) -> DiagnosisResult:
@@ -126,3 +133,157 @@ def test_render_diagnosis_prints_model_text_without_markup() -> None:
     assert "Check [bold]wiring" in output
     assert "([x])" in output
     assert "[y]" in output
+
+
+def test_diagnosis_markdown_has_every_section() -> None:
+    markdown = diagnosis_markdown(_result(dtc_codes=["P0420", "P0301"]), "2018 Ford F-150")
+
+    assert markdown == "\n".join(
+        [
+            "# Diagnosis: 2018 Ford F-150",
+            "",
+            "Date: 2026-05-22 01:02",
+            "",
+            "Severity: CRITICAL",
+            "",
+            "Fault codes: P0420, P0301",
+            "",
+            "## Summary",
+            "",
+            "Catalyst efficiency is low",
+            "",
+            "## Likely causes",
+            "",
+            "- Failing catalytic converter",
+            "- Exhaust leak",
+            "",
+            "## Repair steps",
+            "",
+            "1. Inspect the exhaust",
+            "2. Replace the converter",
+            "",
+            "## Details",
+            "",
+            "- Estimated cost: $100 – $1,500",
+            "- DIY: No (hard)",
+            "- Urgency: Soon",
+            "",
+            f"> ⚠ {DISCLAIMER}",
+        ]
+    )
+
+
+@pytest.mark.parametrize(
+    ("severity", "label"),
+    [
+        ("info", "INFO"),
+        ("warning", "WARNING"),
+        ("critical", "CRITICAL"),
+        ("do_not_drive", "DO NOT DRIVE"),
+        ("Unheard_Of", "UNHEARD_OF"),
+    ],
+)
+def test_diagnosis_markdown_severity_label_has_no_symbol(severity: str, label: str) -> None:
+    markdown = diagnosis_markdown(_result(severity=severity), "2018 Ford F-150")
+
+    assert f"\nSeverity: {label}\n" in markdown
+
+
+def test_diagnosis_markdown_leaves_out_empty_sections() -> None:
+    markdown = diagnosis_markdown(_result(likely_causes=[], repair_steps=[]), "2018 Ford F-150")
+
+    assert "## Summary" in markdown
+    assert "## Likely causes" not in markdown
+    assert "## Repair steps" not in markdown
+    assert "## Details" in markdown
+
+
+def test_diagnosis_markdown_keeps_one_empty_section_only() -> None:
+    markdown = diagnosis_markdown(_result(likely_causes=[]), "2018 Ford F-150")
+
+    assert "## Likely causes" not in markdown
+    assert "1. Inspect the exhaust" in markdown
+
+    markdown = diagnosis_markdown(_result(repair_steps=[]), "2018 Ford F-150")
+
+    assert "## Repair steps" not in markdown
+    assert "- Failing catalytic converter" in markdown
+
+
+def test_diagnosis_markdown_reports_unknown_cost_and_diy_yes() -> None:
+    result = _result(estimated_cost_usd={"low": 0, "high": 0}, diy_feasible=True)
+
+    markdown = diagnosis_markdown(result, "2018 Ford F-150")
+
+    assert "- Estimated cost: unknown" in markdown
+    assert "- DIY: Yes (hard)" in markdown
+
+
+def test_diagnosis_markdown_prints_cost_when_only_one_end_is_set() -> None:
+    markdown = diagnosis_markdown(_result(estimated_cost_usd={"high": 900}), "2018 Ford F-150")
+
+    assert "- Estimated cost: $0 – $900" in markdown
+
+
+def test_diagnosis_markdown_without_codes_says_none() -> None:
+    markdown = diagnosis_markdown(_result(dtc_codes=[]), "2018 Ford F-150")
+
+    assert "\nFault codes: none\n" in markdown
+
+
+def test_diagnosis_markdown_keeps_model_text_as_plain_text() -> None:
+    result = _result(summary="Code [P0420] *seen*", urgency="now [x]")
+
+    markdown = diagnosis_markdown(result, "2018 Ford F-150 (mileage unknown)")
+
+    assert markdown.startswith("# Diagnosis: 2018 Ford F-150 (mileage unknown)\n")
+    assert "Code [P0420] *seen*" in markdown
+    assert "- Urgency: Now [x]" in markdown
+
+
+def test_save_diagnosis_markdown_writes_named_file(tmp_path: Path) -> None:
+    directory = tmp_path / "nested" / "diagnoses"
+    result = _result(dtc_codes=["P0420", "P0301"])
+
+    path = save_diagnosis_markdown(result, "2018 Ford F-150", directory)
+
+    assert path == directory / "20260522-010203-P0420-P0301.md"
+    content = path.read_text(encoding="utf-8")
+    assert content == diagnosis_markdown(result, "2018 Ford F-150") + "\n"
+    assert content.endswith(f"> ⚠ {DISCLAIMER}\n")
+
+
+def test_save_diagnosis_markdown_names_empty_codes(tmp_path: Path) -> None:
+    path = save_diagnosis_markdown(_result(dtc_codes=[]), "2018 Ford F-150", tmp_path)
+
+    assert path.name == "20260522-010203-no-codes.md"
+
+
+def test_save_diagnosis_markdown_keeps_only_safe_name_characters(tmp_path: Path) -> None:
+    path = save_diagnosis_markdown(
+        _result(dtc_codes=["P04/20", "../x y"]), "2018 Ford F-150", tmp_path
+    )
+
+    assert path == tmp_path / "20260522-010203-P0420-xy.md"
+    assert path.parent == tmp_path
+
+
+def test_save_diagnosis_markdown_with_only_unsafe_codes_uses_no_codes(tmp_path: Path) -> None:
+    path = save_diagnosis_markdown(_result(dtc_codes=["/ /"]), "2018 Ford F-150", tmp_path)
+
+    assert path.name == "20260522-010203-no-codes.md"
+
+
+def test_save_diagnosis_markdown_never_overwrites(tmp_path: Path) -> None:
+    first = save_diagnosis_markdown(_result(), "2018 Ford F-150", tmp_path)
+    second = save_diagnosis_markdown(_result(summary="Second"), "2018 Ford F-150", tmp_path)
+    third = save_diagnosis_markdown(_result(summary="Third"), "2018 Ford F-150", tmp_path)
+
+    assert [first.name, second.name, third.name] == [
+        "20260522-010203-P0420.md",
+        "20260522-010203-P0420-2.md",
+        "20260522-010203-P0420-3.md",
+    ]
+    assert "Catalyst efficiency is low" in first.read_text(encoding="utf-8")
+    assert "Second" in second.read_text(encoding="utf-8")
+    assert "Third" in third.read_text(encoding="utf-8")

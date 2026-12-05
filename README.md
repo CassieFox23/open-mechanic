@@ -132,6 +132,7 @@ Available now:
 - Read-only CLI tools menu with vehicle profile, live sensors, DTCs, readiness, freeze-frame, and health snapshot views
 - Read-only FastAPI backend for vehicle profile, live sensors, DTCs, health snapshot, and diagnosis
 - One-shot AI diagnosis script backed by Anthropic Claude
+- Each CLI diagnosis is also saved as a markdown file under `local_data/diagnoses/`
 - SQLite data models and local JSON session logs
 - Vite/TypeScript public website
 

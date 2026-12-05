@@ -35,6 +35,13 @@ def _isolated_database(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("DB_PATH", str(tmp_path / "sessions.db"))
 
 
+@pytest.fixture(autouse=True)
+def _isolated_diagnoses_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    directory = tmp_path / "saved_diagnoses"
+    monkeypatch.setattr(tools, "DIAGNOSES_DIR", directory)
+    return directory
+
+
 @dataclass
 class _Response:
     value: object
@@ -1099,6 +1106,46 @@ def test_show_diagnosis_yes_skips_confirm(
     assert payload["dtc_codes"] == ["P0420"]
     assert payload["timestamp"] == "2026-05-22T01:02:03"
     assert payload["cached"] is False
+
+
+def test_show_diagnosis_saves_markdown_and_prints_path(
+    monkeypatch: pytest.MonkeyPatch, _isolated_diagnoses_dir: Path
+) -> None:
+    _ = _fake_diagnosis_tools(monkeypatch)
+    console = Console(record=True, width=500)
+    log = _FakeSessionLog("diagnose", None)
+    profile = VehicleProfile(2018, "Ford", "F-150", 85000)
+
+    tools.show_diagnosis(console, object(), log, profile, argparse.Namespace(yes=True))  # type: ignore[arg-type]
+
+    saved = _isolated_diagnoses_dir / "20260522-010203-P0420.md"
+    assert f"Saved as markdown: {saved}" in console.export_text()
+    content = saved.read_text(encoding="utf-8")
+    assert content.startswith("# Diagnosis: 2018 Ford F-150 (85,000 miles)\n")
+    assert "Severity: CRITICAL" in content
+    assert [event for event, _payload in log.rows] == ["diagnosis"]
+
+
+def test_show_diagnosis_carries_on_when_markdown_save_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _ = _fake_diagnosis_tools(monkeypatch)
+
+    def failing_save(result: DiagnosisResult, vehicle_label: str, directory: Path) -> Path:
+        raise OSError("disk [full] [/x]")
+
+    monkeypatch.setattr(tools, "save_diagnosis_markdown", failing_save)
+    console = Console(record=True, width=500)
+    log = _FakeSessionLog("diagnose", None)
+    profile = VehicleProfile(2018, "Ford", "F-150", 85000)
+
+    tools.show_diagnosis(console, object(), log, profile, argparse.Namespace(yes=True))  # type: ignore[arg-type]
+
+    output = console.export_text()
+    assert "Severity: ✗ CRITICAL" in output
+    assert "Could not save the diagnosis as markdown: disk [full] [/x]" in output
+    assert "Saved as markdown" not in output
+    assert [event for event, _payload in log.rows] == ["diagnosis"]
 
 
 def test_show_diagnosis_reports_missing_api_key(monkeypatch: pytest.MonkeyPatch) -> None:
