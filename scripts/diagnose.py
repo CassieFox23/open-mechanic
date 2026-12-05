@@ -162,7 +162,7 @@ def _parse_args() -> _Args:
         "--markdown",
         metavar="PATH",
         default=None,
-        help="Also write the diagnosis as a markdown file at PATH (parent folders are created)",
+        help="Also write the diagnosis as a markdown file at PATH, replacing any file there (parent folders are created)",
     )
     parsed = vars(parser.parse_args())
     return _Args(

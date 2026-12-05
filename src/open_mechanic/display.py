@@ -88,6 +88,13 @@ def render_diagnosis(console: Console, result: DiagnosisResult, vehicle_label: s
     console.print(f"[yellow dim]⚠ {escape(result.disclaimer)}[/yellow dim]")
 
 
+MARKDOWN_NAME_CODES = 3
+
+
+def _one_line(text: str) -> str:
+    return " ".join(text.split())
+
+
 def diagnosis_markdown(result: DiagnosisResult, vehicle_label: str) -> str:
     """Return a diagnosis as a markdown document, without a trailing newline.
 
@@ -114,18 +121,18 @@ def diagnosis_markdown(result: DiagnosisResult, vehicle_label: str) -> str:
         "",
         "## Summary",
         "",
-        result.summary,
+        _one_line(result.summary),
         "",
     ]
 
     if result.likely_causes:
         lines.extend(["## Likely causes", ""])
-        lines.extend(f"- {cause}" for cause in result.likely_causes)
+        lines.extend(f"- {_one_line(cause)}" for cause in result.likely_causes)
         lines.append("")
 
     if result.repair_steps:
         lines.extend(["## Repair steps", ""])
-        lines.extend(f"{i}. {step}" for i, step in enumerate(result.repair_steps, 1))
+        lines.extend(f"{i}. {_one_line(step)}" for i, step in enumerate(result.repair_steps, 1))
         lines.append("")
 
     lines.extend(
@@ -154,7 +161,11 @@ def save_diagnosis_markdown(result: DiagnosisResult, vehicle_label: str, directo
         directory: Folder to save into. It is created, with parents, when missing.
     """
     directory.mkdir(parents=True, exist_ok=True)
-    codes = re.sub(r"[^A-Za-z0-9-]", "", "-".join(result.dtc_codes)) or "no-codes"
+    shown = result.dtc_codes[:MARKDOWN_NAME_CODES]
+    extra = len(result.dtc_codes) - len(shown)
+    codes = re.sub(r"[^A-Za-z0-9-]", "", "-".join(shown)) or "no-codes"
+    if extra > 0:
+        codes = f"{codes}-and-{extra}-more"
     stem = f"{result.timestamp:%Y%m%d-%H%M%S}-{codes}"
     text = diagnosis_markdown(result, vehicle_label) + "\n"
 
