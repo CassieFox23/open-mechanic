@@ -260,7 +260,7 @@ class DiagnosticEngine:
     ) -> None:
         resolved_provider = (provider or os.getenv(PROVIDER_ENV) or "").strip().lower()
         if not resolved_provider:
-            has_key = bool(api_key or os.getenv("ANTHROPIC_API_KEY"))
+            has_key = bool((api_key or os.getenv("ANTHROPIC_API_KEY") or "").strip())
             resolved_provider = DEFAULT_PROVIDER if has_key else "offline"
         if resolved_provider not in VALID_PROVIDERS:
             msg = (
