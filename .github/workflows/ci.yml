@@ -92,6 +92,28 @@ jobs:
       - name: Run pytest
         run: uv run --no-sync pytest tests/ -v --tb=short
 
+  package:
+    name: Package (wheel + sdist)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up uv and Python 3.14
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.14"
+
+      - name: Build the wheel and sdist
+        run: uv build --out-dir dist
+
+      - name: Check both ship the DTC database
+        run: |
+          set -o pipefail
+          python3 -m zipfile -l dist/*.whl | grep -F "open_mechanic/data/dtc_codes.json"
+          tar -tzf dist/*.tar.gz | grep -F "src/open_mechanic/data/dtc_codes.json"
+
   website:
     name: Website (typecheck + build)
     runs-on: ubuntu-latest
