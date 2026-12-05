@@ -25,7 +25,7 @@ body:
       label: Steps to Reproduce
       description: Exact steps to reproduce the issue
       placeholder: |
-        1. Run `open-mechanic diagnose --vehicle "2018 Ford F-150"`
+        1. Run `open-mechanic diagnose --port /dev/ttyUSB0`
         2. Wait for connection...
         3. See error
     validations:

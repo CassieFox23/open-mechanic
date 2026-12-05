@@ -94,5 +94,5 @@ Environment note: the system `python3` is Apple Python 3.9.6, below the project 
 
 - Clarify the AI provider story: Anthropic-only, pluggable providers, or local models. DONE in `docs/AI_PROVIDERS.md`.
 - Add distribution notes for package install, hardware permissions, and platform-specific adapter setup. DONE in `docs/DISTRIBUTION.md`.
-- Audit all safety language around DTC clearing and AI diagnostic disclaimers.
-- Add issue templates or labels for DTC database additions, hardware reports, and platform setup bugs.
+- Audit all safety language around DTC clearing and AI diagnostic disclaimers. DONE (2026-12-04): the disclaimer text matches in the code, prompts, API docs, CONTRIBUTING.md, AGENTS.md and the website's sample output (which was missing its second sentence), and the website footer and README carry a short form; `clear_dtcs()` still requires `confirmed=True`, and the CLI and API never clear codes.
+- Add issue templates or labels for DTC database additions, hardware reports, and platform setup bugs. DONE: `dtc_addition.yml`, `hardware_report.yml` and `bug_report.yml` (which asks for the OS, Python version and adapter).
