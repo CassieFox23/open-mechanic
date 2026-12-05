@@ -35,7 +35,7 @@
 
 ## Hardware
 
-**Recommended: [OBDLink EX USB](https://www.obdlink.com/products/obdlink-ex/)** (~$35)
+**Recommended: [OBDLink EX USB](https://www.obdlink.com/products/obdlink-ex/)** ($69.95 from the maker, December 2026)
 
 - FTDI chip → works on Linux out of the box (`/dev/ttyUSB0`), macOS (`/dev/cu.usbserial-*`), and Windows (`COM3`) — see [platform setup docs](docs/)
 - Supports Ford MS-CAN + HS-CAN for deep Ford/Lincoln/Mercury/Mazda access
@@ -61,7 +61,8 @@ sudo usermod -a -G dialout $USER
 # Clone and install
 git clone https://github.com/speed785/open-mechanic
 cd open-mechanic
-pip install -e ".[dev,api]"
+uv sync --locked --extra dev --extra api   # the versions CI tests, from uv.lock
+# or: pip install -e ".[dev,api]"
 
 # Set your AI API key
 cp .env.example .env
@@ -73,6 +74,9 @@ python scripts/test_connection.py
 
 # Open the read-only tools menu
 open-mechanic
+
+# Or run an AI diagnosis from the CLI (shows what it will send and asks first)
+open-mechanic diagnose
 
 # Or run a one-shot AI diagnosis
 python scripts/diagnose.py --vehicle "2018 Ford F-150" --mileage 85000 --protocol 6
@@ -129,10 +133,10 @@ uvicorn open_mechanic.api:create_app --factory --reload
 
 Available now:
 
-- Read-only CLI tools menu with vehicle profile, live sensors, DTCs, readiness, freeze-frame, and health snapshot views
+- Read-only CLI tools menu with vehicle profile, live sensors, DTCs, readiness, freeze-frame, health snapshot, and AI diagnosis views, with fault code severity in colour
 - Read-only FastAPI backend for vehicle profile, live sensors, DTCs, health snapshot, and diagnosis
 - One-shot AI diagnosis script backed by Anthropic Claude
-- SQLite data models and local JSON session logs
+- Session logs in SQLite (`DB_PATH`, default `data/sessions.db`) and as local JSONL files
 - Vite/TypeScript public website
 
 Planned:
@@ -152,7 +156,7 @@ OBD-II connection management · Live sensor polling · DTC fault code reading + 
 AI API integration · Structured JSON diagnostic output · Local DTC code cache
 
 ### 📋 Phase 3 — Interface *(Month 2)*
-Rich CLI with color-coded severity · ✅ FastAPI REST backend foundation · React dashboard + repair guide viewer · Maintenance timeline tracker
+✅ Rich CLI with color-coded severity · ✅ FastAPI REST backend foundation · React dashboard + repair guide viewer · Maintenance timeline tracker
 
 ### 🌐 Phase 4 — Community *(Month 3–6)*
 Public open-source release · Community DTC database · Manufacturer-specific modules (Ford, VW, BMW) · Optional SaaS hosted tier
