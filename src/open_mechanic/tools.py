@@ -13,15 +13,19 @@ from rich.console import Console, Group
 from rich.live import Live
 from rich.markup import escape
 from rich.panel import Panel
-from rich.prompt import IntPrompt, Prompt
+from rich.prompt import Confirm, IntPrompt, Prompt
 from rich.table import Table
 from rich.text import Text
 from sqlalchemy import Engine
 from sqlalchemy.exc import SQLAlchemyError
 
+from open_mechanic.ai.diagnose import DiagnosticEngine, DiagnosticError
+from open_mechanic.ai.prompts import format_mileage
 from open_mechanic.connection import OBDConnection, scan_ports
+from open_mechanic.db.models import VehicleProfile as DiagnosticVehicle
 from open_mechanic.db.models import init_db
 from open_mechanic.db.recorder import SessionDatabase
+from open_mechanic.display import render_diagnosis, severity_style
 from open_mechanic.dtc import DTCReader
 from open_mechanic.local_store import (
     PROFILE_PATH,
@@ -153,6 +157,7 @@ MENU_ITEMS: list[tuple[str, str]] = [
     ("readiness", "Readiness Monitors"),
     ("freeze-frame", "Freeze Frame"),
     ("snapshot", "Health Snapshot"),
+    ("diagnose", "AI Diagnosis"),
     ("quit", "Exit"),
 ]
 
@@ -167,7 +172,7 @@ def main(argv: list[str] | None = None) -> int:
     tools_parser = subparsers.add_parser("tools", help="Open the read-only tools menu")
     _add_connection_args(tools_parser)
 
-    for name in ("sensors", "dtcs", "readiness", "freeze-frame", "snapshot", "profile"):
+    for name in ("sensors", "dtcs", "readiness", "freeze-frame", "snapshot", "diagnose", "profile"):
         cmd = subparsers.add_parser(name, help=f"Run {name} tool")
         _add_connection_args(cmd)
         if name == "sensors":
@@ -178,6 +183,10 @@ def main(argv: list[str] | None = None) -> int:
                 "--interval", type=float, default=1.0, help="Refresh interval in seconds"
             )
             cmd.add_argument("--no-graphs", action="store_true", help="Hide live sensor graphs")
+        if name == "diagnose":
+            cmd.add_argument(
+                "--yes", action="store_true", help="Skip the confirmation before sending data"
+            )
 
     args = parser.parse_args(argv)
     console = Console()
@@ -374,6 +383,8 @@ def run_direct_tool(
             show_freeze_frame(console, connection, log)
         elif tool_name == "snapshot":
             show_health_snapshot(console, connection, log)
+        elif tool_name == "diagnose":
+            show_diagnosis(console, connection, log, active_profile, args)
         else:
             console.print(f"[red]Unknown tool:[/red] {tool_name}")
             return 2
@@ -543,10 +554,17 @@ def show_dtcs(console: Console, connection: OBDConnection, log: SessionLog) -> N
     table.add_column("Severity")
     table.add_column("Description")
     if not dtcs:
-        table.add_row("OK", "none", "info", "No current or confirmed fault codes reported")
+        info_style, info_label = severity_style("info")
+        table.add_row(
+            "OK",
+            "none",
+            Text(info_label, style=info_style),
+            "No current or confirmed fault codes reported",
+        )
     else:
         for dtc in dtcs:
-            table.add_row(dtc.code, dtc.status, dtc.severity, dtc.description)
+            style, label = severity_style(dtc.severity)
+            table.add_row(dtc.code, dtc.status, Text(label, style=style), dtc.description)
     console.print(table)
 
 
@@ -626,6 +644,66 @@ def show_health_snapshot(console: Console, connection: OBDConnection, log: Sessi
     summary.add_row("Incomplete readiness monitors", str(len(incomplete)))
     summary.add_row("Local session directory", str(SESSIONS_DIR))
     console.print(summary)
+
+
+def show_diagnosis(
+    console: Console,
+    connection: OBDConnection,
+    log: SessionLog,
+    profile: VehicleProfile | None,
+    args: argparse.Namespace,
+) -> None:
+    if profile is None:
+        console.print("[yellow]Vehicle profile not set yet.[/yellow]")
+        return
+
+    try:
+        engine = DiagnosticEngine()
+    except ValueError:
+        console.print("[yellow]Set ANTHROPIC_API_KEY in .env to use AI diagnosis.[/yellow]")
+        return
+
+    dtcs = DTCReader(connection).get_dtcs()
+    snapshot = SensorPoller(connection).get_snapshot()
+    supported_sensors = sum(1 for sensor in snapshot.values() if sensor.supported)
+    vehicle_label = f"{profile.label} ({format_mileage(profile.mileage)})"
+    codes_text = ", ".join(dtc.code for dtc in dtcs) or "none"
+
+    console.print("[bold]Data to send for AI diagnosis[/bold]")
+    console.print(f"  Vehicle: {escape(vehicle_label)}")
+    console.print(f"  Fault codes: {len(dtcs)} ({escape(codes_text)})")
+    console.print(f"  Supported sensors: {supported_sensors}")
+    if not getattr(args, "yes", False) and not _confirm_send(console):
+        console.print("[dim]Not sent.[/dim]")
+        return
+
+    vehicle = DiagnosticVehicle(
+        year=profile.year,
+        make=profile.make,
+        model=profile.model,
+        mileage=profile.mileage,
+        vin=None,
+    )
+    try:
+        with console.status("Analyzing with AI..."):
+            result = engine.diagnose(vehicle, dtcs, snapshot)
+    except DiagnosticError as exc:
+        console.print(f"[bold red]AI diagnosis failed:[/bold red] {escape(str(exc))}")
+        return
+
+    render_diagnosis(console, result, vehicle_label)
+    payload = asdict(result)
+    payload["timestamp"] = result.timestamp.isoformat(timespec="seconds")
+    log.write("diagnosis", payload)
+
+
+def _confirm_send(console: Console) -> bool:
+    try:
+        return Confirm.ask(
+            "Send these to Anthropic for an AI diagnosis?", default=False, console=console
+        )
+    except (EOFError, KeyboardInterrupt):
+        return False
 
 
 def _query_named_commands(conn: obd.OBD, command_names: list[str]) -> list[dict[str, str]]:

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from collections.abc import Generator
 from pathlib import Path
 from typing import Any
@@ -10,6 +11,7 @@ from sqlalchemy import Engine
 from open_mechanic.db import recorder
 from open_mechanic.db.models import (
     Base,
+    DiagnosisResult,
     DiagnosticSession,
     DTCRecord,
     SensorReading,
@@ -326,3 +328,29 @@ def test_start_os_error_disables_recording(engine: Engine, monkeypatch: pytest.M
     database = _database(engine)
 
     assert database.pop_error() == "OSError: disk full"
+
+
+def test_diagnosis_event_records_one_result_with_raw_json(engine: Engine) -> None:
+    database = _database(engine)
+    payload = {
+        "severity": "critical",
+        "summary": "Catalyst efficiency is low",
+        "likely_causes": ["Failing catalytic converter"],
+        "estimated_cost_usd": {"low": 100, "high": 1500},
+        "disclaimer": "Informational only.",
+        "timestamp": "2026-05-22T01:02:03",
+    }
+
+    database.record("diagnosis", payload)
+
+    results = _rows(engine, DiagnosisResult)
+    assert len(results) == 1
+    assert results[0].session_id == _rows(engine, DiagnosticSession)[0].id
+    assert (results[0].severity, results[0].summary) == (
+        "critical",
+        "Catalyst efficiency is low",
+    )
+    assert results[0].disclaimer == "Informational only."
+    assert json.loads(results[0].raw_json) == payload
+    assert results[0].timestamp is not None
+    assert database.pop_error() is None

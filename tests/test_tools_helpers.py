@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 from dataclasses import dataclass
 from datetime import datetime
 from io import StringIO
@@ -9,10 +10,20 @@ from types import SimpleNamespace
 
 import pytest
 from rich.console import Console
+from rich.table import Table
+from rich.text import Text
 from sqlalchemy.exc import SQLAlchemyError
 
 from open_mechanic import tools
-from open_mechanic.db.models import Base, DiagnosticSession, DTCRecord, get_session, init_db
+from open_mechanic.ai.diagnose import DISCLAIMER, DiagnosisResult, DiagnosticError
+from open_mechanic.db.models import (
+    Base,
+    DiagnosticSession,
+    DTCRecord,
+    get_session,
+    init_db,
+)
+from open_mechanic.db.models import DiagnosisResult as DiagnosisRow
 from open_mechanic.db.models import VehicleProfile as VehicleRow
 from open_mechanic.dtc import DTCCode
 from open_mechanic.local_store import VehicleProfile
@@ -140,7 +151,7 @@ def test_run_tools_menu_handles_quit_profile_and_tool(monkeypatch: pytest.Monkey
     console = Console(file=None)
     profile = VehicleProfile(2018, "Ford", "F-150")
     args = argparse.Namespace()
-    selections = iter([0, 1, 6])
+    selections = iter([0, 1, len(tools.MENU_ITEMS) - 1])
     called: list[str] = []
     monkeypatch.setattr(tools, "load_vehicle_profile", lambda: profile)
     monkeypatch.setattr(
@@ -381,6 +392,7 @@ class _FakeSessionLog:
         ("readiness", "show_readiness"),
         ("freeze-frame", "show_freeze_frame"),
         ("snapshot", "show_health_snapshot"),
+        ("diagnose", "show_diagnosis"),
     ],
 )
 def test_run_direct_tool_dispatches_tool(
@@ -747,10 +759,12 @@ def _fake_dtc_tool(console: Console, connection: object, log: tools.SessionLog) 
     )
 
 
-def _wire_direct_tool(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> argparse.Namespace:
+def _wire_direct_tool(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, mileage: int | None = 85000
+) -> argparse.Namespace:
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(
-        tools, "load_vehicle_profile", lambda: VehicleProfile(2018, "Ford", "F-150", 85000)
+        tools, "load_vehicle_profile", lambda: VehicleProfile(2018, "Ford", "F-150", mileage)
     )
     monkeypatch.setattr(tools, "OBDConnection", lambda **kwargs: _FakeToolConnection(True))
     monkeypatch.setattr(tools, "scan_ports", lambda: [])
@@ -855,3 +869,302 @@ def test_run_direct_tool_closes_log_and_passes_recorder(
     assert len(logs) == 1
     assert isinstance(logs[0].database, tools.SessionDatabase)
     assert logs[0].closed is True
+
+
+class _RecordingConsole:
+    def __init__(self) -> None:
+        self.printed: list[object] = []
+
+    def print(self, *objects: object, **kwargs: object) -> None:
+        self.printed.append(objects[0] if objects else "")
+
+
+@pytest.mark.parametrize(
+    ("severity", "style", "label"),
+    [
+        ("info", "dim white", "ℹ INFO"),
+        ("warning", "yellow", "⚠ WARNING"),
+        ("critical", "red", "✗ CRITICAL"),
+        ("mystery", "yellow", "⚠ MYSTERY"),
+    ],
+)
+def test_show_dtcs_colours_severity_cell(
+    severity: str, style: str, label: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    console = _RecordingConsole()
+    monkeypatch.setattr(
+        tools,
+        "DTCReader",
+        lambda connection: SimpleNamespace(
+            get_dtcs=lambda: [DTCCode("P0420", "Catalyst", "confirmed", severity, "emissions")]
+        ),
+    )
+
+    tools.show_dtcs(console, object(), _FakeSessionLog("dtcs", None))  # type: ignore[arg-type]
+
+    table = console.printed[0]
+    assert isinstance(table, Table)
+    severity_column = next(column for column in table.columns if column.header == "Severity")
+    cell = next(iter(severity_column.cells))
+    assert isinstance(cell, Text)
+    assert cell.plain == label
+    assert cell.style == style
+
+
+def test_menu_lists_diagnose_before_quit() -> None:
+    assert tools.MENU_ITEMS[-2] == ("diagnose", "AI Diagnosis")
+    assert tools.MENU_ITEMS[-1] == ("quit", "Exit")
+
+    console = Console(record=True, width=80)
+    console.print(tools._menu_table(0))
+    assert "AI Diagnosis" in console.export_text()
+
+
+def test_main_diagnose_subcommand_parses_flags(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[argparse.Namespace] = []
+    monkeypatch.setattr(tools, "ensure_local_dirs", lambda: None)
+    monkeypatch.setattr(
+        tools, "run_direct_tool", lambda command, args, console: seen.append(args) or 0
+    )
+
+    assert tools.main(["diagnose"]) == 0
+    assert tools.main(["diagnose", "--yes", "--port", "/dev/x"]) == 0
+
+    assert seen[0].yes is False
+    assert (seen[1].yes, seen[1].port) == (True, "/dev/x")
+
+
+def test_main_rejects_diagnose_flags_on_other_subcommands(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(tools, "ensure_local_dirs", lambda: None)
+
+    with pytest.raises(SystemExit):
+        tools.main(["dtcs", "--yes"])
+
+
+def _diagnosis_result() -> DiagnosisResult:
+    return DiagnosisResult(
+        severity="critical",
+        summary="Catalyst efficiency is low",
+        likely_causes=["Failing catalytic converter"],
+        repair_steps=["Replace the converter"],
+        estimated_cost_usd={"low": 100, "high": 1500},
+        diy_feasible=False,
+        diy_difficulty="hard",
+        urgency="soon",
+        disclaimer=DISCLAIMER,
+        dtc_codes=["P0420"],
+        vehicle_str="2018 Ford F-150 (85,000 miles)",
+        timestamp=datetime(2026, 5, 22, 1, 2, 3),
+    )
+
+
+class _DiagnosisFakes:
+    def __init__(self) -> None:
+        self.engine_calls: list[dict[str, object]] = []
+        self.confirm_prompts: list[str] = []
+        self.error: Exception | None = None
+
+
+def _fake_diagnosis_tools(monkeypatch: pytest.MonkeyPatch, confirm: bool = True) -> _DiagnosisFakes:
+    fakes = _DiagnosisFakes()
+    snapshot = {
+        "RPM": SensorValue("RPM", "750", "rpm", datetime(2026, 5, 22, 1, 2, 3), True),
+        "SPEED": SensorValue("SPEED", "N/A", None, datetime(2026, 5, 22, 1, 2, 3), False),
+    }
+
+    class FakeEngine:
+        def diagnose(
+            self,
+            vehicle: VehicleRow,
+            dtcs: list[DTCCode],
+            sensors: dict[str, SensorValue],
+            *,
+            bypass_cache: bool = False,
+        ) -> DiagnosisResult:
+            fakes.engine_calls.append(
+                {
+                    "vehicle": (
+                        vehicle.year,
+                        vehicle.make,
+                        vehicle.model,
+                        vehicle.mileage,
+                        vehicle.vin,
+                    ),
+                    "codes": [dtc.code for dtc in dtcs],
+                    "sensors": sorted(sensors),
+                    "bypass_cache": bypass_cache,
+                }
+            )
+            if fakes.error is not None:
+                raise fakes.error
+            return _diagnosis_result()
+
+    def fake_confirm(prompt: str, **kwargs: object) -> bool:
+        fakes.confirm_prompts.append(prompt)
+        return confirm
+
+    monkeypatch.setattr(tools, "DiagnosticEngine", FakeEngine)
+    monkeypatch.setattr(tools.Confirm, "ask", fake_confirm)
+    monkeypatch.setattr(
+        tools,
+        "DTCReader",
+        lambda connection: SimpleNamespace(
+            get_dtcs=lambda: [DTCCode("P0420", "Catalyst", "confirmed", "warning", "emissions")]
+        ),
+    )
+    monkeypatch.setattr(
+        tools, "SensorPoller", lambda connection: SimpleNamespace(get_snapshot=lambda: snapshot)
+    )
+    return fakes
+
+
+def test_show_diagnosis_requires_profile() -> None:
+    console = Console(record=True, width=200)
+    log = _FakeSessionLog("diagnose", None)
+
+    tools.show_diagnosis(console, object(), log, None, argparse.Namespace())  # type: ignore[arg-type]
+
+    assert "Vehicle profile not set yet" in console.export_text()
+    assert log.rows == []
+
+
+def test_show_diagnosis_declined_sends_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    fakes = _fake_diagnosis_tools(monkeypatch, confirm=False)
+    console = Console(record=True, width=200)
+    log = _FakeSessionLog("diagnose", None)
+    profile = VehicleProfile(2018, "Ford", "F-150", 85000)
+
+    tools.show_diagnosis(console, object(), log, profile, argparse.Namespace())  # type: ignore[arg-type]
+
+    output = console.export_text()
+    assert "Vehicle: 2018 Ford F-150 (85,000 miles)" in output
+    assert "Fault codes: 1 (P0420)" in output
+    assert "Supported sensors: 1" in output
+    assert "Not sent." in output
+    assert fakes.confirm_prompts == ["Send these to Anthropic for an AI diagnosis?"]
+    assert fakes.engine_calls == []
+    assert log.rows == []
+
+
+@pytest.mark.parametrize("interrupt", [EOFError, KeyboardInterrupt])
+def test_show_diagnosis_treats_closed_input_as_no(
+    interrupt: type[BaseException], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fakes = _fake_diagnosis_tools(monkeypatch)
+
+    def closed_input(prompt: str, **kwargs: object) -> bool:
+        raise interrupt
+
+    monkeypatch.setattr(tools.Confirm, "ask", closed_input)
+    console = Console(record=True, width=200)
+    log = _FakeSessionLog("diagnose", None)
+    profile = VehicleProfile(2018, "Ford", "F-150", 85000)
+
+    tools.show_diagnosis(console, object(), log, profile, argparse.Namespace())  # type: ignore[arg-type]
+
+    assert "Not sent." in console.export_text()
+    assert fakes.engine_calls == []
+    assert log.rows == []
+
+
+def test_show_diagnosis_yes_skips_confirm(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fakes = _fake_diagnosis_tools(monkeypatch, confirm=False)
+    console = Console(record=True, width=200)
+    log = _FakeSessionLog("diagnose", None)
+    profile = VehicleProfile(2018, "Ford", "F-150", None)
+    args = argparse.Namespace(yes=True)
+
+    tools.show_diagnosis(console, object(), log, profile, args)  # type: ignore[arg-type]
+
+    assert fakes.confirm_prompts == []
+    assert fakes.engine_calls == [
+        {
+            "vehicle": (2018, "Ford", "F-150", None, None),
+            "codes": ["P0420"],
+            "sensors": ["RPM", "SPEED"],
+            "bypass_cache": False,
+        }
+    ]
+    output = console.export_text()
+    assert "Vehicle: 2018 Ford F-150 (mileage unknown)" in output
+    assert "Diagnosis: 2018 Ford F-150 (mileage unknown)" in output
+    assert "Severity: ✗ CRITICAL" in output
+    assert [event for event, _ in log.rows] == ["diagnosis"]
+    payload = log.rows[0][1]
+    assert payload["severity"] == "critical"
+    assert payload["dtc_codes"] == ["P0420"]
+    assert payload["timestamp"] == "2026-05-22T01:02:03"
+    assert payload["cached"] is False
+
+
+def test_show_diagnosis_reports_missing_api_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.setattr(tools, "DTCReader", lambda c: SimpleNamespace(get_dtcs=lambda: []))
+    monkeypatch.setattr(tools, "SensorPoller", lambda c: SimpleNamespace(get_snapshot=dict))
+    console = Console(record=True, width=200)
+    log = _FakeSessionLog("diagnose", None)
+    profile = VehicleProfile(2018, "Ford", "F-150", 85000)
+
+    tools.show_diagnosis(console, object(), log, profile, argparse.Namespace(yes=True))  # type: ignore[arg-type]
+
+    assert "Set ANTHROPIC_API_KEY in .env" in console.export_text()
+    assert log.rows == []
+
+
+def test_show_diagnosis_prints_engine_error_escaped(monkeypatch: pytest.MonkeyPatch) -> None:
+    fakes = _fake_diagnosis_tools(monkeypatch)
+    fakes.error = DiagnosticError("rate limited [429] [/x]")
+    console = Console(record=True, width=200)
+    log = _FakeSessionLog("diagnose", None)
+    profile = VehicleProfile(2018, "Ford", "F-150", 85000)
+
+    tools.show_diagnosis(console, object(), log, profile, argparse.Namespace(yes=True))  # type: ignore[arg-type]
+
+    assert "AI diagnosis failed: rate limited [429] [/x]" in console.export_text()
+    assert len(fakes.engine_calls) == 1
+    assert log.rows == []
+
+
+@pytest.mark.parametrize(("mileage", "label"), [(85000, "85,000 miles"), (None, "mileage unknown")])
+def test_run_direct_tool_diagnose_logs_to_jsonl_and_database(
+    mileage: int | None, label: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _wire_direct_tool(monkeypatch, tmp_path, mileage)
+    fakes = _fake_diagnosis_tools(monkeypatch)
+    args = argparse.Namespace(port=None, protocol=None, baudrate=115200, timeout=1, yes=False)
+    console = Console(record=True, width=300)
+
+    assert tools.run_direct_tool("diagnose", args, console) == 0
+
+    assert fakes.confirm_prompts == ["Send these to Anthropic for an AI diagnosis?"]
+    assert fakes.engine_calls[0]["vehicle"] == (2018, "Ford", "F-150", mileage, None)
+    output = console.export_text()
+    assert f"Diagnosis: 2018 Ford F-150 ({label})" in output
+
+    log_files = list((tmp_path / "local_data" / "sessions").glob("*.jsonl"))
+    assert len(log_files) == 1
+    rows = [json.loads(line) for line in log_files[0].read_text(encoding="utf-8").splitlines()]
+    diagnosis_rows = [row for row in rows if row["event"] == "diagnosis"]
+    assert len(diagnosis_rows) == 1
+    logged = diagnosis_rows[0]["payload"]
+    assert logged["summary"] == "Catalyst efficiency is low"
+    assert logged["estimated_cost_usd"] == {"low": 100, "high": 1500}
+    assert logged["timestamp"] == "2026-05-22T01:02:03"
+    assert "database_error" not in {row["event"] for row in rows}
+
+    engine = init_db(str(tmp_path / "sessions.db"))
+    try:
+        with get_session(engine) as session:
+            stored = session.query(DiagnosisRow).one()
+            diagnostic = session.query(DiagnosticSession).one()
+            assert stored.session_id == diagnostic.id
+            assert stored.severity == "critical"
+            assert stored.summary == "Catalyst efficiency is low"
+            assert stored.disclaimer == DISCLAIMER
+            assert json.loads(stored.raw_json) == logged
+    finally:
+        engine.dispose()
