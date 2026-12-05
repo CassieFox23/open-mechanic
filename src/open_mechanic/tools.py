@@ -696,7 +696,7 @@ def show_diagnosis(
         with console.status("Diagnosing..."):
             result = engine.diagnose(vehicle, dtcs, snapshot)
     except DiagnosticError as exc:
-        console.print(f"[bold red]AI diagnosis failed:[/bold red] {escape(str(exc))}")
+        console.print(f"[bold red]Diagnosis failed:[/bold red] {escape(str(exc))}")
         return
 
     render_diagnosis(console, result, vehicle_label)
@@ -715,7 +715,9 @@ def show_diagnosis(
 def _confirm_send(console: Console, destination: str) -> bool:
     try:
         return Confirm.ask(
-            f"Send these to {destination} for an AI diagnosis?", default=False, console=console
+            f"Send these to {escape(destination)} for an AI diagnosis?",
+            default=False,
+            console=console,
         )
     except (EOFError, KeyboardInterrupt):
         return False

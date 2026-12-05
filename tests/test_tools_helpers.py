@@ -1199,7 +1199,7 @@ def test_show_diagnosis_prints_engine_error_escaped(monkeypatch: pytest.MonkeyPa
 
     tools.show_diagnosis(console, object(), log, profile, argparse.Namespace(yes=True))  # type: ignore[arg-type]
 
-    assert "AI diagnosis failed: rate limited [429] [/x]" in console.export_text()
+    assert "Diagnosis failed: rate limited [429] [/x]" in console.export_text()
     assert len(fakes.engine_calls) == 1
     assert log.rows == []
 
@@ -1243,3 +1243,16 @@ def test_run_direct_tool_diagnose_logs_to_jsonl_and_database(
             assert json.loads(stored.raw_json) == logged
     finally:
         engine.dispose()
+
+
+def test_confirm_send_escapes_the_destination(monkeypatch: pytest.MonkeyPatch) -> None:
+    prompts: list[str] = []
+
+    def fake_confirm(prompt: str, **kwargs: object) -> bool:
+        prompts.append(prompt)
+        return True
+
+    monkeypatch.setattr(tools.Confirm, "ask", fake_confirm)
+
+    assert tools._confirm_send(Console(), "local server http://h/v1 ([bold]m)") is True
+    assert prompts == ["Send these to local server http://h/v1 (\\[bold]m) for an AI diagnosis?"]
