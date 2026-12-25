@@ -44,7 +44,7 @@ dev = [
 ]
 api = [
     "fastapi>=0.165",
-    "opentelemetry-api<1.46",
+    "opentelemetry-api<1.47",
     "uvicorn[standard]>=0.55",
 ]
 
